@@ -1,13 +1,14 @@
 /**
  * Central 3D Ostras — banco de dados na Planilha Google (versão 2)
  * Novidades: estoque, movimentos de estoque, portfólio com fotos no Drive e página pública da bio.
+ * v3: aba 'pedidos' (anotador de pedidos do celular, em /pedido/).
  *
  * Depois de colar: rode "atualizar" uma vez (autoriza o Drive e carrega estoque e portfólio)
  * e publique uma nova versão em Implantar > Gerenciar implantações.
  */
 const PIN = '1234';
 
-const ABAS = ['produtos', 'vendas', 'investimentos', 'testes', 'propostas', 'estoque', 'movimentos', 'portfolio', 'config'];
+const ABAS = ['produtos', 'vendas', 'investimentos', 'testes', 'propostas', 'estoque', 'movimentos', 'portfolio', 'pedidos', 'config'];
 const NOME_PLANILHA = 'Central 3D Ostras — dados';
 const NOME_PASTA = 'Central 3D Ostras — fotos do portfólio';
 
