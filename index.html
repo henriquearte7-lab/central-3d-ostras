@@ -335,7 +335,8 @@ const fechada=v=>v.status==='Pago'||v.status==='Entregue';
 const DP={filamento:95,kwh:1,potencia:100,maquina:4000,vida:5000,falha:.10,fixos:0,pecasMes:100,
   hora:25,hHenrique:6,hRenato:6,margemMin:50,
   markup:3.5,descRevenda:.5,cartao:.0399,das:.05,mkt:.05,
-  maquinas:2,horasDia:8,tetoInterno:30000,tetoLegal:81000,ano:2026};
+  maquinas:2,horasDia:8,tetoInterno:30000,tetoLegal:81000,ano:2026,
+  v1q:20,v1d:.05,v2q:50,v2d:.10,v3q:100,v3d:.15};
 const PF=[
  {g:'Material e máquina',f:[
   ['filamento','Preço do filamento','R$/kg','Preço médio pago por rolo de 1 kg.'],
@@ -357,6 +358,10 @@ const PF=[
   ['cartao','Taxa de cartão','%','InfinityPay ou equivalente.','pct'],
   ['das','Reserva para DAS e tributos','%','Reserva proporcional à receita.','pct'],
   ['mkt','Marketing e aquisição','%','Impulsionamento, amostras, deslocamento.','pct']]},
+ {g:'Desconto por volume (orçamentos gerados de pedidos)',f:[
+  ['v1q','Faixa 1 · a partir de','un','Quantidade mínima por item.'],['v1d','Faixa 1 · desconto','%','','pct'],
+  ['v2q','Faixa 2 · a partir de','un',''],['v2d','Faixa 2 · desconto','%','','pct'],
+  ['v3q','Faixa 3 · a partir de','un',''],['v3d','Faixa 3 · desconto','%','O preço nunca fica abaixo do piso (custo + taxas).','pct']]},
  {g:'Capacidade e limites fiscais',f:[
   ['maquinas','Número de máquinas','un','Uma em Rio das Ostras, uma em Unamar.'],
   ['horasDia','Horas de impressão por dia por máquina','h',''],
@@ -439,7 +444,8 @@ async function load(quiet){
     applyAll(j.data);online=true;lastLoad=Date.now();setSync('on','Atualizado às '+hora());$('#lock').hidden=true;
     if(!booted){booted=true;render()}else refresh('all');
   }catch(e){
-    if(e.code==='pin'){online=false;booted=false;showLock(!!pin);return}
+    if(e.code==='pin'||e.code==='permissao'){online=false;booted=false;showLock(!!pin);$('#pinErr').textContent='PIN incorreto. Tente de novo.';if(e.code==='permissao')$('#pinErr').textContent='Este PIN é só do anotador de pedidos. Use o PIN da Central.';return}
+    if(e.code==='bloqueado'){setSync('off','Bloqueado');toast('Muitas tentativas de PIN errado. Aguarde 15 minutos.');return}
     setSync('off','Sem conexão');if(!quiet){toast('Não consegui falar com a planilha. Confira a internet.');if(!booted)$('#main').innerHTML='<div class="tw"><p class="empty">Sem conexão com a planilha. <button class="btn" id="retry">Tentar de novo</button></p></div>',$('#retry').onclick=()=>load()}}
 }
 function saveLocal(){const o={P:S.P,E:S.E,C:S.C};COLS.forEach(c=>o[c]=S[c]);LS.set('o3d_local',o)}
@@ -787,9 +793,10 @@ function vendaForm(v){
       itens:v.itens.map(it=>({code:it.code||'',d:it.d||'',q:num(it.q),vu:num(it.vu),cu:num(it.cu),...(it.passa?{passa:true}:{})})),horas:num(v_('v_horas')),nota:v_('v_nota'),tipo:v_('v_tipo'),obs:v_('v_obs'),
       ...(v.propostaId?{propostaId:v.propostaId}:{}),...(v.pedidoId?{pedidoId:v.pedidoId}:{}),ts:v.ts||Date.now()};
     if(!d.cliente){toast('Informe o cliente.');return}
+    const zero=d.itens.findIndex(it=>!it.passa&&num(it.q)>0&&num(it.vu)===0);if(zero>=0&&d.status!=='Perdido'){toast('O item '+(zero+1)+' está sem valor. Preencha o valor unitário antes de salvar.');return}
     const id=v.id||newId('v');if(await put('vendas',id,d)){closeModal();toast('Venda salva');
       if(v.propostaId&&!v.id){const pr=S.propostas.find(x=>x.id===v.propostaId);if(pr)put('propostas',pr.id,{...pr,vendaId:id});if(cur&&cur.id===v.propostaId)cur.vendaId=id;propList()}
-      if(v.pedidoId){const pd=S.pedidos.find(x=>x.id===v.pedidoId);if(pd)put('pedidos',pd.id,{...strip(pd),vendaId:id,status:vendaToPdStatus(d.status)})}}};
+      if(v.pedidoId){const pd=S.pedidos.find(x=>x.id===v.pedidoId);if(pd&&(pd.vendaId!==id||pd.status!==vendaToPdStatus(d.status)))patchRec('pedidos',pd.id,{vendaId:id,status:vendaToPdStatus(d.status)})}}};
   if(v.id)confirmBtn($('#vDel'),async()=>{await del('vendas',v.id);closeModal();toast('Venda excluída')});
 }
 
@@ -800,92 +807,161 @@ const STATUS_PD=['Anotado','Orçado','Aprovado','Em produção','Entregue','Canc
 const chipPD=s=>`<span class="chip ${{'Anotado':'warn','Orçado':'info','Aprovado':'good','Em produção':'info','Entregue':'good','Cancelado':'bad'}[s]||''}">${esc(s)}</span>`;
 const ANOT_URL=location.origin+location.pathname.replace(/[^/]*$/,'')+'pedido/';
 const pdAberto=p=>!['Entregue','Cancelado'].includes(p.status);
-const pdItens=p=>(p.itens||[]).map(i=>nf(num(i.q),0)+'× '+(i.nome||(S.produtos.find(x=>x.code===i.code)||{}).nome||i.d||'Item'));
+const pdNome=i=>i.nome||(S.produtos.find(x=>x.code===i.code)||{}).nome||(S.portfolio.find(x=>x.id===i.pf)||{}).nome||i.d||'Item';
+const pdItens=p=>(p.itens||[]).map(i=>nf(num(i.q),0)+'× '+pdNome(i));
+const pad=(n,l)=>String(n).padStart(l,'0');
 let pdFilter='Abertos';
+
+/* gravação parcial: só os campos enviados mudam, nada é sobrescrito por cópia antiga */
+async function patchRec(col,id,fields){
+  const arr=S[col],i=arr.findIndex(x=>x.id===id);if(i<0)return false;const old=arr[i];arr[i]={...old,...fields};
+  if(!API_URL){saveLocal();refresh(col);return true}
+  pending++;setSync('busy','Salvando…');refresh(col);
+  try{const j=await api({action:'patch',col,id,data:fields});pending--;
+    if(j.data){const k=S[col].findIndex(x=>x.id===id);if(k>=0)S[col][k]=j.data}
+    if(j.venda){const k=S.vendas.findIndex(x=>x.id===j.venda.id);if(k>=0)S.vendas[k]=j.venda;toast('Venda atualizada para '+j.venda.status)}
+    setSync('on','Salvo às '+hora());refresh(col);return true}
+  catch(e){pending--;const k=S[col].findIndex(x=>x.id===id);if(k>=0)S[col][k]=old;refresh(col);setSync('off','Erro ao salvar');toast('Não foi possível salvar. Confira a internet.');return false}
+}
+/* numeração sem repetição, dada pela planilha; sem internet usa a sequência local */
+async function seqNum(nome,min){if(!API_URL)return min+1;try{return (await api({action:'seq',nome,min})).n}catch(e){return min+1}}
+const propMax=y=>{let n=0;S.propostas.forEach(p=>{const m=String(p.num||'').match(/(\d{4})-(\d+)/);if(m&&+m[1]===y)n=Math.max(n,+m[2])});return n};
+const pedMax=()=>{let n=0;S.pedidos.forEach(p=>{const m=String(p.num||'').match(/^PD-(\d+)$/);if(m)n=Math.max(n,+m[1])});return n};
+async function novoNumPedido(){return 'PD-'+pad(await seqNum('pedido',pedMax()),4)}
+
+/* preço por volume: faixas da aba Parâmetros, nunca abaixo do piso (custo + taxas) */
+function precoVolume(prod,q){
+  const c=prodCost(prod),base=num(prod.preco)||c.preco,P=S.P;
+  const fx=[[P.v3q,P.v3d],[P.v2q,P.v2d],[P.v1q,P.v1d]].find(f=>num(f[0])>0&&q>=num(f[0]));
+  const d=fx?num(fx[1]):0,piso=carga()<1?c.unit/(1-carga()):c.unit;
+  return {vu:Math.max(base*(1-d),piso),base,d,piso,limitado:base*(1-d)<piso};
+}
+/* capacidade: horas de máquina ÷ (máquinas × horas/dia), com refugo e 2 dias de folga */
+function diasUteisAte(iso){if(!iso)return null;const a=new Date(todayISO()+'T12:00'),b=new Date(iso+'T12:00');let n=0;while(a<b){a.setDate(a.getDate()+1);const d=a.getDay();if(d&&d<6)n++}return n}
+function capacidade(itens){
+  const P=S.P;let min=0,semTempo=0;
+  itens.forEach(it=>{const x=it.code&&S.produtos.find(y=>y.code===it.code);if(x&&num(x.tempo))min+=num(x.tempo)*(num(it.q)||1);else semTempo++});
+  const horas=min/60/(1-Math.min(.9,P.falha)),cap=Math.max(1,P.maquinas*P.horasDia);
+  return {horas,dias:horas?Math.ceil(horas/cap)+2:0,semTempo};
+}
+function prazoInfo(p){const c=capacidade(p.itens||[]),disp=diasUteisAte(p.prazo);return {...c,disp,apertado:disp!=null&&c.dias>0&&disp<c.dias}}
+
 function vPedidos(){
   const ps=S.pedidos.slice().sort((a,b)=>(b.ts||0)-(a.ts||0));
   const fl=['Abertos','Todos',...STATUS_PD];
   const cnt=f=>f==='Todos'?ps.length:f==='Abertos'?ps.filter(pdAberto).length:ps.filter(p=>p.status===f).length;
   const list=pdFilter==='Todos'?ps:pdFilter==='Abertos'?ps.filter(pdAberto):ps.filter(p=>p.status===pdFilter);
   const hoje=todayISO();
-  $('#main').innerHTML=offBanner()+head('Pedidos','Anote pelo celular e transforme aqui em orçamento formal ou venda. Abra um pedido para editar.','<button class="btn" id="pdLink">Anotador no celular</button><button class="btn" id="pdXls">Exportar Excel</button><button class="btn pri" id="pdNew">+ Novo pedido</button>')+
+  $('#main').innerHTML=offBanner()+head('Pedidos','Anote pelo celular e transforme aqui em orçamento formal. O orçamento já entra em Vendas como "Orçamento enviado"; aprovado, vira venda.','<button class="btn" id="pdLink">Anotador no celular</button><button class="btn" id="pdXls">Exportar Excel</button><button class="btn pri" id="pdNew">+ Novo pedido</button>')+
   `<div class="filters">${fl.map(s=>`<button data-f="${s}" class="${s===pdFilter?'on':''}">${s} <span class="num">${cnt(s)}</span></button>`).join('')}</div>`+
   (list.length?`<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Pedido</th><th>Cliente</th><th>Itens</th><th>Precisa até</th><th>Status</th><th>Orçamento / venda</th></tr></thead><tbody>
-  ${list.map(p=>{const pr=p.propostaId&&S.propostas.find(x=>x.id===p.propostaId),v=p.vendaId&&S.vendas.find(x=>x.id===p.vendaId),late=p.prazo&&p.prazo<hoje&&pdAberto(p);
-    return `<tr class="click" data-id="${p.id}"><td class="num">${fmtDate(p.data)}</td><td class="num">${esc(p.num)}</td><td><b>${esc(p.cliente||'—')}</b><small>${esc([p.tel,p.cidade,p.pf].filter(Boolean).join(' · '))}</small></td><td>${pdItens(p).map(esc).join('<br>')}</td><td class="num">${p.prazo?fmtDate(p.prazo)+(late?' <span class="chip bad">atrasado</span>':''):'—'}</td><td>${chipPD(p.status)}</td><td>${pr?esc(pr.num)+' · '+brl(propTotal(pr).total):''}${v?'<br>Venda: '+esc(v.status):''}${!pr&&!v?'<span class="chip warn">a orçar</span>':''}</td></tr>`}).join('')}
+  ${list.map(p=>{const pr=p.propostaId&&S.propostas.find(x=>x.id===p.propostaId),v=p.vendaId&&S.vendas.find(x=>x.id===p.vendaId),late=p.prazo&&p.prazo<hoje&&pdAberto(p),pi=pdAberto(p)?prazoInfo(p):{};
+    return `<tr class="click" data-id="${p.id}"><td class="num">${fmtDate(p.data)}</td><td class="num">${esc(p.num)}</td><td><b>${esc(p.cliente||'—')}</b><small>${esc([p.contato,p.tel,p.cidade,p.pf].filter(Boolean).join(' · '))}</small></td><td>${pdItens(p).map(esc).join('<br>')}</td><td class="num">${p.prazo?fmtDate(p.prazo)+(late?' <span class="chip bad">atrasado</span>':pi.apertado?' <span class="chip warn">prazo apertado</span>':''):'—'}</td><td>${chipPD(p.status)}</td><td>${pr?esc(pr.num)+' · '+brl(propTotal(pr).total):p.propostaId?'<span class="chip">atualizando…</span>':''}${v?'<br>Venda: '+esc(v.status):''}${!p.propostaId&&!v&&pdAberto(p)?'<span class="chip warn">a orçar</span>':''}</td></tr>`}).join('')}
   </tbody><tfoot><tr><td colspan="7">${list.length} ${list.length===1?'pedido':'pedidos'}</td></tr></tfoot></table></div>`
   :`<div class="tw"><p class="empty">${ps.length?'Nenhum pedido com este status.':'Nenhum pedido ainda. Anote pelo celular no <b>Anotador</b> ou use <b>+ Novo pedido</b>.'}</p></div>`);
   $$('.filters button').forEach(b=>b.onclick=()=>{pdFilter=b.dataset.f;vPedidos()});
-  $('#pdNew').onclick=()=>pedidoForm({num:pdNum(),data:todayISO(),cliente:'',tel:'',cidade:'',pf:'PF',canal:'Instagram',itens:[{code:'',d:'',q:1,cor:'',pers:''}],prazo:'',entrega:'A combinar',obs:'',fotos:[],status:'Anotado',autor:'',origem:'Central'});
-  $('#pdXls').onclick=()=>xlsx([{name:'Pedidos',rows:list.map(p=>({'Pedido':p.num,'Data':fmtDate(p.data),'Cliente':p.cliente,'WhatsApp':p.tel||'','Cidade':p.cidade||'','PF/PJ':p.pf,'Canal':p.canal,'Itens':pdItens(p).join(' | '),'Precisa até':fmtDate(p.prazo),'Entrega':p.entrega||'','Status':p.status,'Proposta':((p.propostaId&&S.propostas.find(x=>x.id===p.propostaId))||{}).num||'','Anotado por':p.autor||'','Observações':p.obs||''}))}],safeName('Pedidos 3D Ostras '+todayISO())+'.xlsx');
-  $('#pdLink').onclick=()=>modal('Anotador de pedidos no celular',`<p>Abra este link no celular, digite o PIN da equipe e salve na tela inicial (Chrome: menu ⋮ → <b>Adicionar à tela inicial</b>; iPhone: Compartilhar → <b>Adicionar à Tela de Início</b>).</p>
-    <p><a href="${ANOT_URL}" target="_blank" rel="noopener"><b>${esc(ANOT_URL)}</b></a></p><p class="hint" style="color:var(--mute)">Funciona sem internet: o pedido fica guardado no celular e sobe sozinho quando a conexão voltar.</p>`,
-    `<span class="sp"></span><button class="btn" id="pdCopy">Copiar link</button><a class="btn pri" href="https://wa.me/?text=${encodeURIComponent('Anotador de pedidos 3D Ostras: '+ANOT_URL)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>`)&&($('#pdCopy').onclick=async()=>{try{await navigator.clipboard.writeText(ANOT_URL);toast('Link copiado')}catch(_){toast(ANOT_URL)}});
+  if(API_URL&&online&&Date.now()-lastLoad>8000&&ps.some(p=>p.propostaId&&!S.propostas.some(x=>x.id===p.propostaId)||p.vendaId&&!S.vendas.some(x=>x.id===p.vendaId)))setTimeout(()=>load(true),50);
+  $('#pdNew').onclick=()=>pedidoForm({num:'(novo)',data:todayISO(),cliente:'',contato:'',doc:'',email:'',tel:'',cidade:'',pf:'PF',canal:'Instagram',itens:[{code:'',d:'',q:1,cor:'',pers:''}],prazo:'',entrega:'A combinar',obs:'',fotos:[],status:'Anotado',autor:'',origem:'Central'});
+  $('#pdXls').onclick=()=>xlsx([{name:'Pedidos',rows:list.map(p=>({'Pedido':p.num,'Data':fmtDate(p.data),'Cliente':p.cliente,'Responsável':p.contato||'','CNPJ/CPF':p.doc||'','E-mail':p.email||'','WhatsApp':p.tel||'','Cidade':p.cidade||'','PF/PJ':p.pf,'Canal':p.canal,'Itens':pdItens(p).join(' | '),'Precisa até':fmtDate(p.prazo),'Entrega':p.entrega||'','Status':p.status,'Proposta':((p.propostaId&&S.propostas.find(x=>x.id===p.propostaId))||{}).num||'','Anotado por':p.autor||'','Observações':p.obs||''}))}],safeName('Pedidos 3D Ostras '+todayISO())+'.xlsx');
+  $('#pdLink').onclick=()=>{modal('Anotador de pedidos no celular',`<p>Abra este link no celular, digite o <b>PIN do anotador</b> e salve na tela inicial (Android/Chrome: menu ⋮ → <b>Adicionar à tela inicial</b>; iPhone/Safari: Compartilhar → <b>Adicionar à Tela de Início</b>).</p>
+    <p><a href="${ANOT_URL}" target="_blank" rel="noopener"><b>${esc(ANOT_URL)}</b></a></p><p class="hint" style="color:var(--mute)">O PIN do anotador só dá acesso ao catálogo e aos pedidos. Vendas, custos e investimentos ficam só na Central. Funciona sem internet: o pedido fica guardado no celular e sobe sozinho quando a conexão voltar.</p>`,
+    `<span class="sp"></span><button class="btn" id="pdCopy">Copiar link</button><a class="btn pri" href="https://wa.me/?text=${encodeURIComponent('Anotador de pedidos 3D Ostras: '+ANOT_URL)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>`);
+    $('#pdCopy').onclick=async()=>{try{await navigator.clipboard.writeText(ANOT_URL);toast('Link copiado')}catch(_){toast(ANOT_URL)}}};
   $$('#main tr[data-id]').forEach(tr=>tr.onclick=()=>pedidoForm(JSON.parse(JSON.stringify(S.pedidos.find(p=>p.id===tr.dataset.id)))));
 }
-const pdNum=()=>{const d=new Date();return 'PD-'+String(d.getFullYear()).slice(2)+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')+'-'+Math.random().toString(36).slice(2,5).toUpperCase()};
 function pedidoForm(p){
   if(!p.itens||!p.itens.length)p.itens=[{code:'',d:'',q:1,cor:'',pers:''}];
-  const prodOpts=[['','Avulso / descrito'],...S.produtos.filter(x=>x.status!=='Morto').slice().sort((a,b)=>String(a.code).localeCompare(b.code)).map(x=>[x.code,x.code+' · '+x.nome])];
+  const st0=p.status;
+  const prodOpts=[['','Avulso / descrito'],...S.produtos.filter(x=>x.status!=='Morto').slice().sort((a,b)=>String(a.code).localeCompare(b.code)).map(x=>[x.code,x.code+' · '+x.nome]),...S.portfolio.filter(x=>x.visivel!==false).map(x=>['pf:'+x.id,'Catálogo · '+x.nome])];
+  const optVal=it=>it.code||(it.pf?'pf:'+it.pf:'');
   const itemsHTML=()=>p.itens.map((it,i)=>`<div class="it" data-i="${i}">
-     <div class="f"><label>Produto</label>${sel('pi_code_'+i,prodOpts,it.code||'','data-k="code"')}</div>
+     <div class="f"><label>Produto</label>${sel('pi_code_'+i,prodOpts,optVal(it),'data-k="code"')}</div>
      <div class="f"><label for="pi_d_${i}">Descrição</label><input id="pi_d_${i}" data-k="d" value="${esc(it.d||'')}" placeholder="O que o cliente pediu"></div>
      <div class="f"><label for="pi_q_${i}">Qtd</label><input id="pi_q_${i}" data-k="q" inputmode="numeric" value="${esc(nf(num(it.q),0))}"></div>
      <div class="f"><label for="pi_c_${i}">Cor</label><input id="pi_c_${i}" data-k="cor" value="${esc(it.cor||'')}"></div>
      <div class="f"><label for="pi_p_${i}">Personalização</label><input id="pi_p_${i}" data-k="pers" value="${esc(it.pers||'')}"></div>
      <button class="del x" data-rm="${i}" aria-label="Remover item">×</button></div>`).join('');
   const pr=p.propostaId&&S.propostas.find(x=>x.id===p.propostaId),v=p.vendaId&&S.vendas.find(x=>x.id===p.vendaId);
-  const wa=String(p.tel||'').replace(/\D/g,'');
+  const wa=String(p.tel||'').replace(/\D/g,''),pi=prazoInfo(p);
+  const capTxt=pi.horas?`Produção estimada: <b>${nf(pi.horas,1)} h de máquina</b> → cerca de <b>${pi.dias} dias úteis</b> com ${S.P.maquinas} máquinas${pi.semTempo?' (sem contar '+pi.semTempo+' item(ns) sem tempo cadastrado)':''}.`+(pi.disp!=null?` O cliente precisa em <b>${pi.disp} dias úteis</b>.`:''):'Sem tempo de impressão cadastrado para estes itens: prazo a confirmar.';
   const bg=modal('Pedido '+(p.num||''),`<div class="grid">
     ${fld('pd_cli','Cliente',p.cliente||'')}${fld('pd_tel','WhatsApp',p.tel||'',{type:'tel'})}
-    ${fld('pd_cid','Cidade',p.cidade||'')}${fld('pd_pf','PF ou PJ',p.pf||'PF',{sel:['PF','PJ']})}
-    ${fld('pd_canal','Canal / origem',p.canal||'Instagram',{sel:CANAIS})}${fld('pd_st','Status',p.status||'Anotado',{sel:STATUS_PD})}
-    ${fld('pd_prazo','Cliente precisa até',p.prazo||'',{type:'date'})}${fld('pd_ent','Entrega',p.entrega||'A combinar',{sel:['A combinar','Retirada','Entrega local','Envio (Correios)']})}
+    ${fld('pd_pf','PF ou PJ',p.pf||'PF',{sel:['PF','PJ']})}${fld('pd_cid','Cidade',p.cidade||'')}
+    ${fld('pd_ct','Responsável (empresa)',p.contato||'')}${fld('pd_doc','CNPJ/CPF',p.doc||'')}
+    ${fld('pd_em','E-mail',p.email||'',{type:'email'})}${fld('pd_canal','Canal / origem',p.canal||'Instagram',{sel:CANAIS})}
+    ${fld('pd_st','Status',p.status||'Anotado',{sel:STATUS_PD})}${fld('pd_prazo','Cliente precisa até',p.prazo||'',{type:'date'})}
+    ${fld('pd_ent','Entrega',p.entrega||'A combinar',{sel:['A combinar','Retirada','Entrega local','Envio (Correios)']})}
   </div>
   <fieldset style="margin-top:18px"><legend>Itens pedidos</legend><div class="items-ed" id="pdItems">${itemsHTML()}</div><button class="btn sm" id="pdAdd" style="margin-top:8px">+ Item</button></fieldset>
+  <div class="card" style="margin-top:12px;${pi.apertado?'border-color:var(--bad);background:var(--bad-bg)':''}">${pi.apertado?'<b>Prazo apertado.</b> ':''}${capTxt}</div>
   <div class="grid">${fld('pd_obs','Observações',p.obs||'',{ta:true,full:true})}${fld('pd_aut','Anotado por',p.autor||'')}<div class="f"><label>Data</label><div style="padding:8px 0">${fmtDate(p.data)}${p.origem?' · via '+esc(p.origem):''}</div></div></div>
-  ${(p.fotos||[]).length?`<div class="sec"><h2 style="font-size:14px">Fotos de referência</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${p.fotos.map(id=>`<a href="https://drive.google.com/file/d/${esc(id)}/view" target="_blank" rel="noopener" style="width:110px;height:110px;border-radius:8px;overflow:hidden;border:1px solid var(--line);display:block">${fotoTag(id,'Referência',300).replace('<img ','<img style="width:100%;height:100%;object-fit:cover" ')}</a>`).join('')}</div></div>`:''}
-  ${pr||v?`<div class="card" style="margin-top:12px">${pr?`Orçamento <b>${esc(pr.num)}</b> · ${brl(propTotal(pr).total)}`:''}${v?`${pr?'<br>':''}Venda: ${chipV(v.status)}`:''}</div>`:''}`,
-  `${p.id?'<button class="btn danger" id="pdDel">Excluir</button>':''}${wa?`<a class="btn" href="https://wa.me/${wa.length<=11?'55'+wa:wa}" target="_blank" rel="noopener">WhatsApp</a>`:''}<span class="sp"></span><button class="btn" data-close>Cancelar</button><button class="btn" id="pdSave">Salvar</button><button class="btn" id="pdSale">${v?'Abrir venda':'Registrar venda'}</button><button class="btn pri" id="pdProp">${pr?'Abrir orçamento':'Gerar orçamento'}</button>`);
+  ${(p.fotos||[]).length?`<div class="sec"><h2 style="font-size:14px">Fotos de referência</h2><div style="display:flex;gap:8px;flex-wrap:wrap" id="pdFotos">${p.fotos.map(id=>`<div data-foto="${esc(id)}" style="width:110px;height:110px;border-radius:8px;overflow:hidden;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:12px;cursor:pointer">carregando…</div>`).join('')}</div></div>`:''}
+  ${pr||v?`<div class="card" style="margin-top:12px">${pr?`Orçamento <b>${esc(pr.num)}</b> · ${brl(propTotal(pr).total)} · revisão ${esc(pr.rev||'00')}`:''}${v?`${pr?'<br>':''}Venda: ${chipV(v.status)}`:''}</div>`:''}`,
+  `${p.id?'<button class="btn danger" id="pdDel">Excluir</button>':''}${wa?`<a class="btn" href="https://wa.me/${wa.length<=11?'55'+wa:wa}" target="_blank" rel="noopener">WhatsApp</a>`:''}<span class="sp"></span><button class="btn" data-close>Cancelar</button><button class="btn" id="pdSave">Salvar</button>${pr?'<button class="btn" id="pdRedo">Refazer itens do orçamento</button>':''}<button class="btn" id="pdSale">${v&&v.status!=='Orçamento enviado'?'Abrir venda':'Aprovado: registrar venda'}</button><button class="btn pri" id="pdProp">${pr?'Abrir orçamento':'Gerar orçamento'}</button>`);
+  $$('#pdFotos [data-foto]').forEach(async el=>{try{const j=await api({action:'foto',id:el.dataset.foto});const src='data:'+j.file.mime+';base64,'+j.file.data;el.innerHTML=`<img src="${src}" alt="Referência" style="width:100%;height:100%;object-fit:cover">`;el.onclick=()=>{const w=window.open();if(w)w.document.write('<img src="'+src+'" style="max-width:100%">')}}catch(e){el.textContent='sem acesso'}});
   const box=$('#pdItems');
   box.addEventListener('input',e=>{const r=e.target.closest('.it');if(!r)return;const k=e.target.dataset.k;if(k&&k!=='code')p.itens[+r.dataset.i][k]=k==='q'?num(e.target.value):e.target.value});
-  box.addEventListener('change',e=>{const r=e.target.closest('.it');if(!r||e.target.dataset.k!=='code')return;const it=p.itens[+r.dataset.i];it.code=e.target.value;it.nome=(S.produtos.find(x=>x.code===it.code)||{}).nome||''});
+  box.addEventListener('change',e=>{const r=e.target.closest('.it');if(!r||e.target.dataset.k!=='code')return;const it=p.itens[+r.dataset.i],val=e.target.value;
+    if(val.startsWith('pf:')){it.pf=val.slice(3);it.code='';it.nome=(S.portfolio.find(x=>x.id===it.pf)||{}).nome||''}else{it.pf='';it.code=val;it.nome=(S.produtos.find(x=>x.code===val)||{}).nome||''}});
   box.addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(b){if(p.itens.length<2){toast('O pedido precisa de pelo menos 1 item.');return}p.itens.splice(+b.dataset.rm,1);box.innerHTML=itemsHTML()}});
   $('#pdAdd').onclick=()=>{p.itens.push({code:'',d:'',q:1,cor:'',pers:''});box.innerHTML=itemsHTML()};
-  const collect=()=>({...strip(p),cliente:v_('pd_cli').trim(),tel:v_('pd_tel').trim(),cidade:v_('pd_cid').trim(),pf:v_('pd_pf'),canal:v_('pd_canal'),status:v_('pd_st'),prazo:v_('pd_prazo'),entrega:v_('pd_ent'),obs:v_('pd_obs'),autor:v_('pd_aut').trim(),
-    itens:p.itens.map(it=>({code:it.code||'',nome:(S.produtos.find(x=>x.code===it.code)||{}).nome||'',d:it.d||'',q:Math.max(1,num(it.q)||1),cor:it.cor||'',pers:it.pers||''})),ts:p.ts||Date.now()});
-  const save=async()=>{const d=collect();if(!d.cliente){toast('Informe o cliente.');return null}const id=p.id||newId('pd');if(!await put('pedidos',id,d))return null;return {id,...d}};
+  const collect=()=>{const d={cliente:v_('pd_cli').trim(),contato:v_('pd_ct').trim(),doc:v_('pd_doc').trim(),email:v_('pd_em').trim(),tel:v_('pd_tel').trim(),cidade:v_('pd_cid').trim(),pf:v_('pd_pf'),canal:v_('pd_canal'),prazo:v_('pd_prazo'),entrega:v_('pd_ent'),obs:v_('pd_obs'),autor:v_('pd_aut').trim(),
+    itens:p.itens.map(it=>({code:it.code||'',pf:it.pf||'',nome:pdNome({...it,d:''}).replace(/^Item$/,''),d:it.d||'',q:Math.max(1,num(it.q)||1),cor:it.cor||'',pers:it.pers||''}))};
+    if(v_('pd_st')!==st0)d.status=v_('pd_st');return d};
+  const save=async()=>{const d=collect();if(!d.cliente){toast('Informe o cliente.');return null}
+    if(p.id){if(!await patchRec('pedidos',p.id,d))return null;return S.pedidos.find(x=>x.id===p.id)}
+    const id=newId('pd'),rec={...strip(p),...d,status:d.status||st0,num:await novoNumPedido(),ts:Date.now()};if(!await put('pedidos',id,rec))return null;return {id,...rec}};
   $('#pdSave').onclick=async()=>{if(await save()){closeModal();toast('Pedido salvo')}};
   $('#pdProp').onclick=async()=>{const s=await save();if(s)pedToProp(s)};
   $('#pdSale').onclick=async()=>{const s=await save();if(s)pedToSale(s)};
-  if(p.id)confirmBtn($('#pdDel'),async()=>{await del('pedidos',p.id);closeModal();toast('Pedido excluído')});
+  const rd=$('#pdRedo');if(rd)confirmBtn(rd,async()=>{const s=await save();if(s)refazerOrc(s)});
+  if(p.id)confirmBtn($('#pdDel'),async()=>{await del('pedidos',p.id);closeModal();toast('Pedido excluído. O orçamento e a venda ligados a ele continuam em Propostas e Vendas.')});
 }
+/* itens do orçamento a partir do pedido: catálogo com preço por volume, avulso com R$ 0,00 */
+function itensDoPedido(p){
+  let semPreco=0;const avisos=[];const extra=it=>[it.cor&&'Cor: '+it.cor,it.pers&&'Personalização: '+it.pers].filter(Boolean);
+  const itens=(p.itens||[]).map(it=>{const pfi=it.pf&&S.portfolio.find(x=>x.id===it.pf);const code=it.code||(pfi&&pfi.code)||'';const pr=code&&S.produtos.find(x=>x.code===code);const q=num(it.q)||1;
+    if(pr){const pv=precoVolume(pr,q);if(pv.d)avisos.push(pr.code+': '+nf(pv.d*100,0)+'% por volume');if(pv.limitado)avisos.push(pr.code+': preço travado no piso '+brl(pv.piso));
+      return {t:pfi?pfi.nome:pr.nome,d:[it.d,...extra(it)].filter(Boolean).join(' · '),q:String(q),u:'un',vu:n2(pv.vu),code:pr.code}}
+    semPreco++;return {t:pfi?pfi.nome:(it.d||'Peça impressa em 3D'),d:(pfi?[it.d,...extra(it)]:extra(it)).filter(Boolean).join(' · '),q:String(q),u:'un',vu:'0,00',code:''}});
+  return {itens,semPreco,avisos};
+}
+function condDoPedido(p,cond){const pi=prazoInfo(p);return cond.map(c=>{if(!/prazo/i.test(c[0]))return c;
+  let t=pi.dias?pi.dias+' dias úteis após a aprovação'+(pi.semTempo?' (itens sob medida: prazo confirmado na aprovação da arte)':''):c[1];if(p.prazo)t+=' · cliente precisa até '+fmtDate(p.prazo);return [c[0],t]})}
+const vendaItensDaProposta=pr=>{const t=propTotal(pr);const it=pr.itens.map(i=>{const x=i.code&&S.produtos.find(y=>y.code===i.code);return {code:x?x.code:'',d:x?'':(i.t||''),q:num(i.q),vu:num(i.vu),cu:x?+prodCost(x).unit.toFixed(2):0}});
+  if(t.disc)it.push({code:'',d:'Desconto',q:1,vu:-t.disc,cu:0});if(t.fr)it.push({code:'',d:'Frete',q:1,vu:t.fr,cu:t.fr,passa:true});return it};
+function avisoOrc(n,r,pi){const L=['Orçamento '+n.num+' criado e registrado em Vendas.'];if(r.semPreco)L.push(r.semPreco+(r.semPreco>1?' itens avulsos estão':' item avulso está')+' com R$ 0,00: preencha o valor.');if(r.avisos.length)L.push(r.avisos.join('; ')+'.');if(pi.apertado)L.push('Atenção: prazo do cliente menor que a capacidade ('+pi.dias+' dias úteis).');setTimeout(()=>{const t=$('#toast');toast(L.join(' '));clearTimeout(t._t);t._t=setTimeout(()=>t.hidden=true,7000)},80)}
 async function pedToProp(p){
-  const ex=p.propostaId&&S.propostas.find(x=>x.id===p.propostaId);
   closeModal();
+  if(API_URL){await load(true);p=S.pedidos.find(x=>x.id===p.id)||p}  // dados frescos: evita orçamento em dobro quando outra pessoa já gerou
+  const ex=p.propostaId&&S.propostas.find(x=>x.id===p.propostaId);
   if(ex){cur=JSON.parse(JSON.stringify(ex));if(view()==='propostas')vPropostas();else location.hash='#propostas';return}
-  const n=newProposal(),extra=it=>[it.cor&&'Cor: '+it.cor,it.pers&&'Personalização: '+it.pers].filter(Boolean);
-  n.cli={empresa:p.cliente||'',doc:'',contato:p.pf==='PF'?(p.cliente||''):'',tel:p.tel||'',email:'',end:p.cidade||''};
-  n.canal=p.canal||'Instagram';n.ref='Pedido '+p.num;n.pedidoId=p.id;
-  let semPreco=0;
-  n.itens=(p.itens||[]).map(it=>{const pr=it.code&&S.produtos.find(x=>x.code===it.code);const vu=pr?(num(pr.preco)||prodCost(pr).preco):0;if(!vu)semPreco++;
-    return pr?{t:pr.nome,d:[it.d,...extra(it)].filter(Boolean).join(' · '),q:String(num(it.q)||1),u:'un',vu:n2(vu),code:pr.code}
-              :{t:it.d||'Peça impressa em 3D',d:extra(it).join(' · '),q:String(num(it.q)||1),u:'un',vu:'0,00',code:''}});
-  if(p.prazo)n.cond=n.cond.map(c=>/prazo/i.test(c[0])?[c[0],(c[1]?c[1]+' · ':'')+'cliente precisa até '+fmtDate(p.prazo)]:c);
-  n.id=newId('pr');n.ts=Date.now();cur=n;
+  const n=newProposal(),r=itensDoPedido(p),pi=prazoInfo(p),y=new Date().getFullYear();
+  n.num='Nº '+y+'-'+pad(await seqNum('proposta-'+y,propMax(y)),3);
+  n.cli={empresa:p.cliente||'',doc:p.doc||'',contato:p.contato||(p.pf==='PF'?(p.cliente||''):''),tel:p.tel||'',email:p.email||'',end:p.cidade||''};
+  n.canal=p.canal||'Instagram';n.ref='Pedido '+p.num;n.pedidoId=p.id;n.itens=r.itens;n.cond=condDoPedido(p,n.cond);
+  n.id=newId('pr');n.ts=Date.now();
+  const vid=newId('v');n.vendaId=vid;cur=n;
   if(!await put('propostas',n.id,JSON.parse(JSON.stringify(n))))return;
-  await put('pedidos',p.id,{...strip(p),status:p.status==='Anotado'?'Orçado':p.status,propostaId:n.id});
+  await put('vendas',vid,{data:todayISO(),status:'Orçamento enviado',cliente:p.cliente||'',canal:p.canal||'Instagram',cidade:p.cidade||'',pf:p.pf||'PF',nota:'Não',tipo:'Comércio',itens:vendaItensDaProposta(n),horas:0,obs:'Pedido '+p.num+' · Proposta '+n.num,propostaId:n.id,pedidoId:p.id,ts:Date.now()});
+  await patchRec('pedidos',p.id,{...(p.status==='Anotado'?{status:'Orçado'}:{}),propostaId:n.id,vendaId:vid});
   if(view()==='propostas')vPropostas();else location.hash='#propostas';
-  setTimeout(()=>toast(semPreco?'Orçamento '+n.num+' criado. '+semPreco+(semPreco>1?' itens avulsos estão':' item avulso está')+' com R$ 0,00: preencha o valor (use a Calculadora).':'Orçamento '+n.num+' criado. Confira e envie.'),60);
+  avisoOrc(n,r,pi);
+}
+async function refazerOrc(p){
+  const pr=S.propostas.find(x=>x.id===p.propostaId);if(!pr){toast('Orçamento não encontrado.');return}
+  const r=itensDoPedido(p),n=JSON.parse(JSON.stringify(pr));
+  n.itens=r.itens;n.cond=condDoPedido(p,n.cond);n.rev=pad((parseInt(n.rev,10)||0)+1,2);n.ts=Date.now();
+  n.cli={...n.cli,empresa:p.cliente||n.cli.empresa,doc:p.doc||n.cli.doc,contato:p.contato||n.cli.contato,tel:p.tel||n.cli.tel,email:p.email||n.cli.email,end:p.cidade||n.cli.end};
+  if(!await put('propostas',n.id,n))return;
+  const v=p.vendaId&&S.vendas.find(x=>x.id===p.vendaId);if(v&&v.status==='Orçamento enviado')await patchRec('vendas',v.id,{itens:vendaItensDaProposta(n)});
+  closeModal();cur=JSON.parse(JSON.stringify(n));if(view()==='propostas')vPropostas();else location.hash='#propostas';
+  toast('Orçamento '+n.num+' refeito (revisão '+n.rev+'). Ajustes manuais de preço foram substituídos: confira.');
 }
 function pedToSale(p){
-  const v=p.vendaId&&S.vendas.find(x=>x.id===p.vendaId);
-  if(v){vendaForm(JSON.parse(JSON.stringify(v)));return}
-  const pr=p.propostaId&&S.propostas.find(x=>x.id===p.propostaId);
-  let itens;
-  if(pr){const t=propTotal(pr);itens=pr.itens.map(it=>{const x=it.code&&S.produtos.find(y=>y.code===it.code);return {code:x?x.code:'',d:x?'':(it.t||''),q:num(it.q),vu:num(it.vu),cu:x?+prodCost(x).unit.toFixed(2):0}});
-    if(t.disc)itens.push({code:'',d:'Desconto',q:1,vu:-t.disc,cu:0});if(t.fr)itens.push({code:'',d:'Frete',q:1,vu:t.fr,cu:t.fr,passa:true})}
-  else itens=(p.itens||[]).map(it=>{const x=it.code&&S.produtos.find(y=>y.code===it.code);return {code:x?x.code:'',d:x?'':(it.d||'Item'),q:num(it.q)||1,vu:x?(num(x.preco)||+prodCost(x).preco.toFixed(2)):0,cu:x?+prodCost(x).unit.toFixed(2):0}});
+  const v=p.vendaId&&S.vendas.find(x=>x.id===p.vendaId),pr=p.propostaId&&S.propostas.find(x=>x.id===p.propostaId);
+  if(v){const c=JSON.parse(JSON.stringify(v));if(c.status==='Orçamento enviado'){c.status='Em produção';if(pr)c.itens=vendaItensDaProposta(pr)}vendaForm(c);return}
+  const itens=pr?vendaItensDaProposta(pr):(p.itens||[]).map(it=>{const x=it.code&&S.produtos.find(y=>y.code===it.code);return {code:x?x.code:'',d:x?'':pdNome(it),q:num(it.q)||1,vu:x?+precoVolume(x,num(it.q)||1).vu.toFixed(2):0,cu:x?+prodCost(x).unit.toFixed(2):0}});
   vendaForm({data:todayISO(),status:'Em produção',cliente:p.cliente||'',canal:p.canal||'Instagram',cidade:p.cidade||'',pf:p.pf||'PF',nota:'Não',tipo:'Comércio',itens,obs:'Pedido '+p.num+(pr?' · Proposta '+pr.num:''),...(pr?{propostaId:pr.id}:{}),pedidoId:p.id});
 }
 const vendaToPdStatus=s=>({'Orçamento enviado':'Orçado','Em produção':'Em produção','Entregue':'Entregue','Pago':'Entregue','Perdido':'Cancelado'}[s]||'Aprovado');
@@ -1065,7 +1141,9 @@ function fitEl(sc,z,sh){if(!sc||!sh)return;const s=Math.min(1,sc.clientWidth/794
 function fitSheet(){fitEl($('#scroller'),$('#zoomer'),$('#sheet'))}
 function fitAll(){fitSheet();fitEl($('#rScroller'),$('#rZoomer'),$('#rSheet'))}
 function queueSave(now){clearTimeout(saveT);saveT=setTimeout(saveProp,now?0:900)}
-async function saveProp(){if(!cur)return;const fresh=!cur.id;if(fresh)cur.id=newId('pr');cur.ts=Date.now();const d=JSON.parse(JSON.stringify(cur));const ok=await put('propostas',cur.id,d);if(ok&&fresh){setTimeout(propList,50)}}
+let numP=null;
+async function saveProp(){if(!cur)return;if(numP){await numP;return queueSave()}const fresh=!cur.id;
+  if(fresh){const c=cur;numP=(async()=>{const y=new Date().getFullYear(),m=String(c.num||'').match(/(\d{4})-(\d+)/);if(m&&+m[1]===y){c.num='Nº '+y+'-'+pad(await seqNum('proposta-'+y,propMax(y)),3);const el=$('#sheet [data-k="num"]');if(el&&cur===c)el.textContent=c.num}c.id=newId('pr')})();await numP;numP=null;if(cur!==c){c.ts=Date.now();await put('propostas',c.id,JSON.parse(JSON.stringify(c)));return}}cur.ts=Date.now();const d=JSON.parse(JSON.stringify(cur));const ok=await put('propostas',cur.id,d);if(ok&&fresh){setTimeout(propList,50)}}
 function catalogPick(){
   const ps=S.produtos.filter(p=>p.status!=='Morto').sort((a,b)=>String(a.code).localeCompare(b.code));
   const bg=modal('Item do catálogo',ps.length?`<div class="pick">${ps.map(p=>{const c=prodCost(p),pr=num(p.preco)||c.preco;return `<button data-id="${p.id}"><span><b>${esc(p.code)} · ${esc(p.nome)}</b><small>${num(p.preco)?'Preço praticado':'Preço sugerido'} · custo ${brl(c.unit)}</small></span><b class="num">${brl(pr)}</b></button>`}).join('')}</div>`:'<p class="empty">Nenhum produto cadastrado. Cadastre na aba Produtos.</p>');

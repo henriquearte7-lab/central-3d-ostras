@@ -1,16 +1,21 @@
 /**
- * Central 3D Ostras — banco de dados na Planilha Google (versão 2)
- * Novidades: estoque, movimentos de estoque, portfólio com fotos no Drive e página pública da bio.
+ * Central 3D Ostras — banco de dados na Planilha Google (versão 4)
+ * v2: estoque, movimentos de estoque, portfólio com fotos no Drive e página pública da bio.
  * v3: aba 'pedidos' (anotador de pedidos do celular, em /pedido/).
+ * v4: PIN separado para o anotador, gravação parcial (patch), numeração sem repetição,
+ *     fotos de pedidos em pasta privada, status do pedido sincronizado com a venda,
+ *     bloqueio após muitas tentativas de PIN errado.
  *
- * Depois de colar: rode "atualizar" uma vez (autoriza o Drive e carrega estoque e portfólio)
- * e publique uma nova versão em Implantar > Gerenciar implantações.
+ * Depois de colar: publique uma nova versão em Implantar > Gerenciar implantações.
  */
-const PIN = '1234';
+const PIN = '1234';           // PIN da Central: acesso total
+const PIN_ANOTADOR = '0000';  // PIN do anotador: só catálogo e pedidos
 
 const ABAS = ['produtos', 'vendas', 'investimentos', 'testes', 'propostas', 'estoque', 'movimentos', 'portfolio', 'pedidos', 'config'];
 const NOME_PLANILHA = 'Central 3D Ostras — dados';
 const NOME_PASTA = 'Central 3D Ostras — fotos do portfólio';
+const NOME_PASTA_PEDIDOS = 'Central 3D Ostras — fotos de pedidos (privada)';
+const ACOES_ANOTADOR = ['mobile', 'upload', 'foto', 'seq', 'set', 'patch'];
 
 function configurar() { atualizar(); }
 
@@ -31,12 +36,12 @@ function atualizar() {
   }
   if (aba_('portfolio').getLastRow() < 2) SEMENTE_PORTFOLIO.forEach(function (p) { gravar_('portfolio', p.id, p); });
   if (!linha_(aba_('config'), 'vitrine')) gravar_('config', 'vitrine', SEMENTE_VITRINE);
-  pasta_();
+  pasta_(); pastaPedidos_();
   Logger.log('Pronto. Planilha: ' + ss.getUrl());
 }
 
 function doGet() {
-  return saida_({ ok: true, app: 'Central 3D Ostras', versao: 2 });
+  return saida_({ ok: true, app: 'Central 3D Ostras', versao: 4 });
 }
 
 function doPost(e) {
@@ -44,22 +49,87 @@ function doPost(e) {
   try { b = JSON.parse(e.postData.contents); } catch (err) { return saida_({ ok: false, error: 'formato' }); }
   try {
     if (b.action === 'vitrine') return saida_({ ok: true, data: vitrine_() });
-    if (String(b.pin) !== String(PIN)) return saida_({ ok: false, error: 'pin' });
-    if (b.action === 'all') return saida_({ ok: true, data: tudo_() });
-    if (b.action === 'upload') return saida_({ ok: true, file: upload_(b) });
+    var papel = papel_(b.pin);
+    if (papel === 'bloqueado') return saida_({ ok: false, error: 'bloqueado' });
+    if (!papel) return saida_({ ok: false, error: 'pin' });
+    if (papel === 'anotador') {
+      if (ACOES_ANOTADOR.indexOf(b.action) < 0) return saida_({ ok: false, error: 'permissao' });
+      if ((b.action === 'set' || b.action === 'patch') && b.col !== 'pedidos') return saida_({ ok: false, error: 'permissao' });
+    }
+    if (b.action === 'all') return saida_({ ok: true, data: tudo_(), papel: papel });
+    if (b.action === 'mobile') return saida_({ ok: true, data: mobile_(), papel: papel });
+    if (b.action === 'upload') return saida_({ ok: true, file: upload_(b, papel) });
+    if (b.action === 'foto') return saida_({ ok: true, file: foto_(String(b.id || '')) });
     if (b.action === 'trash') { lixeira_(String(b.id || '')); return saida_({ ok: true }); }
-    if (ABAS.indexOf(b.col) < 0 || !b.id) return saida_({ ok: false, error: 'colecao' });
     var lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
-      if (b.action === 'set') gravar_(b.col, String(b.id), b.data || {});
-      else if (b.action === 'delete') apagar_(b.col, String(b.id));
+      if (b.action === 'seq') return saida_({ ok: true, n: seq_(String(b.nome || ''), Number(b.min) || 0) });
+      if (ABAS.indexOf(b.col) < 0 || !b.id) return saida_({ ok: false, error: 'colecao' });
+      var id = String(b.id);
+      if (b.action === 'set') {
+        // o anotador só cria pedidos; reenvio do mesmo pedido não duplica nem sobrescreve
+        if (papel === 'anotador' && linha_(aba_(b.col), id)) return saida_({ ok: true, existia: true });
+        gravar_(b.col, id, b.data || {});
+      } else if (b.action === 'patch') {
+        var campos = b.data || {};
+        if (papel === 'anotador') campos = { status: campos.status };
+        var rec = patch_(b.col, id, campos);
+        if (!rec) return saida_({ ok: false, error: 'naoexiste' });
+        var extra = b.col === 'pedidos' && campos.status ? sincronizaVenda_(rec) : null;
+        return saida_({ ok: true, data: rec, venda: extra });
+      } else if (b.action === 'delete' && papel === 'admin') apagar_(b.col, id);
       else return saida_({ ok: false, error: 'acao' });
     } finally { lock.releaseLock(); }
     return saida_({ ok: true });
   } catch (err) {
     return saida_({ ok: false, error: String(err) });
   }
+}
+
+/* ---------- acesso: dois PINs e freio contra tentativas ---------- */
+function papel_(pin) {
+  var cache = CacheService.getScriptCache();
+  var falhas = Number(cache.get('falhas') || 0);
+  if (falhas >= 30) return 'bloqueado';
+  pin = String(pin || '');
+  if (pin && pin === String(PIN)) return 'admin';
+  if (pin && pin === String(PIN_ANOTADOR)) return 'anotador';
+  cache.put('falhas', String(falhas + 1), 900);
+  Utilities.sleep(1200);
+  return null;
+}
+
+/* ---------- celular: só catálogo e pedidos, sem finanças ---------- */
+function mobile_() {
+  var t = tudo_(['produtos', 'portfolio', 'pedidos']);
+  return {
+    produtos: t.produtos.filter(function (p) { return p.status !== 'Morto'; }).map(function (p) { return { id: p.id, code: p.code, nome: p.nome, status: p.status }; }),
+    portfolio: t.portfolio.filter(function (p) { return p.visivel !== false; }).map(function (p) { return { id: p.id, nome: p.nome, categoria: p.categoria, code: p.code || '' }; }),
+    pedidos: t.pedidos
+  };
+}
+
+/* ---------- numeração sem repetição (propostas e pedidos) ---------- */
+function seq_(nome, min) {
+  if (!/^[a-z0-9-]{1,40}$/.test(nome)) throw new Error('seq');
+  var props = PropertiesService.getScriptProperties(), k = 'SEQ_' + nome;
+  var n = Math.max(Number(props.getProperty(k) || 0), min) + 1;
+  props.setProperty(k, String(n));
+  return n;
+}
+
+/* ---------- pedido ↔ venda ---------- */
+function sincronizaVenda_(ped) {
+  if (!ped.vendaId) return null;
+  var v = ler_('vendas', ped.vendaId);
+  if (!v) return null;
+  var st = v.status, novo = st;
+  if (ped.status === 'Cancelado') novo = 'Perdido';
+  else if (ped.status === 'Entregue' && (st === 'Orçamento enviado' || st === 'Em produção')) novo = 'Entregue';
+  else if ((ped.status === 'Em produção' || ped.status === 'Aprovado') && st === 'Orçamento enviado') novo = 'Em produção';
+  if (novo === st) return null;
+  return patch_('vendas', ped.vendaId, { status: novo });
 }
 
 /* ---------- página pública: só itens visíveis, sem dados internos ---------- */
@@ -75,26 +145,37 @@ function vitrine_() {
 }
 
 /* ---------- fotos no Google Drive ---------- */
-function pasta_() {
+function pasta_() { return pastaPorChave_('FOLDER_ID', NOME_PASTA); }
+function pastaPedidos_() { return pastaPorChave_('FOLDER_PEDIDOS_ID', NOME_PASTA_PEDIDOS); }
+function pastaPorChave_(chave, nome) {
   var props = PropertiesService.getScriptProperties();
-  var id = props.getProperty('FOLDER_ID');
+  var id = props.getProperty(chave);
   if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
-  var f = DriveApp.createFolder(NOME_PASTA);
-  props.setProperty('FOLDER_ID', f.getId());
+  var f = DriveApp.createFolder(nome);
+  props.setProperty(chave, f.getId());
   return f;
 }
-function upload_(b) {
+function upload_(b, papel) {
   var bytes = Utilities.base64Decode(String(b.data || ''));
   if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Error('arquivo');
   var mime = /^image\/(jpeg|png|webp)$/.test(b.mime) ? b.mime : 'image/jpeg';
-  var file = pasta_().createFile(Utilities.newBlob(bytes, mime, String(b.name || 'foto.jpg').slice(0, 80)));
+  var blob = Utilities.newBlob(bytes, mime, String(b.name || 'foto.jpg').slice(0, 80));
+  if (b.dest === 'pedido' || papel === 'anotador') return { id: pastaPedidos_().createFile(blob).getId() }; // privada: sem link público
+  var file = pasta_().createFile(blob);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   return { id: file.getId() };
 }
+function foto_(id) {
+  var file = DriveApp.getFileById(id), ok = false, it = file.getParents(), pp = pastaPedidos_().getId(), pf = pasta_().getId();
+  while (it.hasNext()) { var x = it.next().getId(); if (x === pp || x === pf) ok = true; }
+  if (!ok || file.getSize() > 4 * 1024 * 1024) throw new Error('foto');
+  var bl = file.getBlob();
+  return { mime: bl.getContentType(), data: Utilities.base64Encode(bl.getBytes()) };
+}
 function lixeira_(id) {
   if (!id) return;
-  var file = DriveApp.getFileById(id), pasta = pasta_().getId(), it = file.getParents();
-  while (it.hasNext()) { if (it.next().getId() === pasta) { file.setTrashed(true); return; } }
+  var file = DriveApp.getFileById(id), it = file.getParents(), ps = [pasta_().getId(), pastaPedidos_().getId()];
+  while (it.hasNext()) { if (ps.indexOf(it.next().getId()) >= 0) { file.setTrashed(true); return; } }
 }
 
 /* ---------- internos ---------- */
@@ -142,6 +223,18 @@ function gravar_(col, id, data) {
   var r = linha_(sh, id);
   if (r) sh.getRange(r, 1, 1, 3).setValues([linha]);
   else sh.appendRow(linha);
+}
+function ler_(col, id) {
+  var sh = aba_(col), r = linha_(sh, id);
+  if (!r) return null;
+  try { var d = JSON.parse(sh.getRange(r, 3).getValue()); d.id = id; return d; } catch (e) { return null; }
+}
+function patch_(col, id, campos) {
+  var atual = ler_(col, id);
+  if (!atual) return null;
+  Object.keys(campos || {}).forEach(function (k) { if (k !== 'id') atual[k] = campos[k]; });
+  gravar_(col, id, atual);
+  return atual;
 }
 function apagar_(col, id) {
   var sh = aba_(col), r = linha_(sh, id);
