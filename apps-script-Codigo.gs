@@ -5,6 +5,9 @@
  * v4: PIN separado para o anotador, gravação parcial (patch), numeração sem repetição,
  *     fotos de pedidos em pasta privada, status do pedido sincronizado com a venda,
  *     bloqueio após muitas tentativas de PIN errado.
+ * v5: anotador só cria pedidos e avança status até Aprovado; vê só os pedidos do próprio aparelho;
+ *     limite de pedidos/fotos por hora; freio de PIN não bloqueia a Central; reserva de orçamento
+ *     (sem orçamento em dobro); celular recebe só pedidos abertos ou dos últimos 60 dias.
  *
  * Depois de colar: publique uma nova versão em Implantar > Gerenciar implantações.
  */
@@ -16,6 +19,8 @@ const NOME_PLANILHA = 'Central 3D Ostras — dados';
 const NOME_PASTA = 'Central 3D Ostras — fotos do portfólio';
 const NOME_PASTA_PEDIDOS = 'Central 3D Ostras — fotos de pedidos (privada)';
 const ACOES_ANOTADOR = ['mobile', 'upload', 'foto', 'seq', 'set', 'patch'];
+const STATUS_ANOTADOR = ['Anotado', 'Orçado', 'Aprovado'];
+const LIMITE_HORA = { pedidos: 30, fotos: 60 };
 
 function configurar() { atualizar(); }
 
@@ -41,7 +46,7 @@ function atualizar() {
 }
 
 function doGet() {
-  return saida_({ ok: true, app: 'Central 3D Ostras', versao: 4 });
+  return saida_({ ok: true, app: 'Central 3D Ostras', versao: 5 });
 }
 
 function doPost(e) {
@@ -57,23 +62,37 @@ function doPost(e) {
       if ((b.action === 'set' || b.action === 'patch') && b.col !== 'pedidos') return saida_({ ok: false, error: 'permissao' });
     }
     if (b.action === 'all') return saida_({ ok: true, data: tudo_(), papel: papel });
-    if (b.action === 'mobile') return saida_({ ok: true, data: mobile_(), papel: papel });
-    if (b.action === 'upload') return saida_({ ok: true, file: upload_(b, papel) });
+    if (b.action === 'mobile') return saida_({ ok: true, data: mobile_(papel, String(b.dev || '')), papel: papel });
+    if (b.action === 'upload') {
+      if (papel === 'anotador' && !cota_('fotos')) return saida_({ ok: false, error: 'limite' });
+      return saida_({ ok: true, file: upload_(b, papel) });
+    }
     if (b.action === 'foto') return saida_({ ok: true, file: foto_(String(b.id || '')) });
     if (b.action === 'trash') { lixeira_(String(b.id || '')); return saida_({ ok: true }); }
     var lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
       if (b.action === 'seq') return saida_({ ok: true, n: seq_(String(b.nome || ''), Number(b.min) || 0) });
+      if (b.action === 'reservar' && papel === 'admin') return saida_({ ok: true, data: reservar_(String(b.id || ''), b) });
       if (ABAS.indexOf(b.col) < 0 || !b.id) return saida_({ ok: false, error: 'colecao' });
       var id = String(b.id);
       if (b.action === 'set') {
         // o anotador só cria pedidos; reenvio do mesmo pedido não duplica nem sobrescreve
-        if (papel === 'anotador' && linha_(aba_(b.col), id)) return saida_({ ok: true, existia: true });
-        gravar_(b.col, id, b.data || {});
+        var dados = b.data || {};
+        if (papel === 'anotador') {
+          if (linha_(aba_(b.col), id)) return saida_({ ok: true, existia: true });
+          if (!cota_('pedidos')) return saida_({ ok: false, error: 'limite' });
+          dados.status = 'Anotado'; delete dados.propostaId; delete dados.vendaId;
+        }
+        gravar_(b.col, id, dados);
       } else if (b.action === 'patch') {
         var campos = b.data || {};
-        if (papel === 'anotador') campos = { status: campos.status };
+        if (papel === 'anotador') {
+          if (STATUS_ANOTADOR.indexOf(campos.status) < 0) return saida_({ ok: false, error: 'permissao' });
+          var alvo = ler_(b.col, id);
+          if (!alvo || !alvo.dev || alvo.dev !== String(b.dev || '') || STATUS_ANOTADOR.indexOf(alvo.status) < 0) return saida_({ ok: false, error: 'permissao' });
+          campos = { status: campos.status };
+        }
         var rec = patch_(b.col, id, campos);
         if (!rec) return saida_({ ok: false, error: 'naoexiste' });
         var extra = b.col === 'pedidos' && campos.status ? sincronizaVenda_(rec) : null;
@@ -89,24 +108,41 @@ function doPost(e) {
 
 /* ---------- acesso: dois PINs e freio contra tentativas ---------- */
 function papel_(pin) {
+  pin = String(pin || '');
+  if (pin && pin === String(PIN)) return 'admin';           // a Central nunca é bloqueada
   var cache = CacheService.getScriptCache();
   var falhas = Number(cache.get('falhas') || 0);
-  if (falhas >= 30) return 'bloqueado';
-  pin = String(pin || '');
-  if (pin && pin === String(PIN)) return 'admin';
+  if (falhas >= 30) { Utilities.sleep(3000); return 'bloqueado'; }
   if (pin && pin === String(PIN_ANOTADOR)) return 'anotador';
   cache.put('falhas', String(falhas + 1), 900);
   Utilities.sleep(1200);
   return null;
 }
+function cota_(tipo) {
+  var cache = CacheService.getScriptCache(), k = 'cota_' + tipo + '_' + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyyMMddHH');
+  var n = Number(cache.get(k) || 0);
+  if (n >= LIMITE_HORA[tipo]) return false;
+  cache.put(k, String(n + 1), 3700);
+  return true;
+}
+/* reserva o orçamento do pedido: o primeiro que pedir fica com ele, o segundo recebe o já reservado */
+function reservar_(id, b) {
+  var ped = ler_('pedidos', id);
+  if (!ped) throw new Error('naoexiste');
+  if (ped.propostaId && !b.forcar) return ped;
+  return patch_('pedidos', id, { propostaId: String(b.propostaId || ''), vendaId: String(b.vendaId || ''), status: ped.status === 'Anotado' ? 'Orçado' : ped.status });
+}
 
 /* ---------- celular: só catálogo e pedidos, sem finanças ---------- */
-function mobile_() {
+function mobile_(papel, dev) {
   var t = tudo_(['produtos', 'portfolio', 'pedidos']);
+  var corte = Utilities.formatDate(new Date(Date.now() - 60 * 864e5), 'America/Sao_Paulo', 'yyyy-MM-dd');
+  var peds = t.pedidos.filter(function (p) { return ['Entregue', 'Cancelado'].indexOf(p.status) < 0 || String(p.data || '') >= corte; });
+  if (papel !== 'admin') peds = peds.filter(function (p) { return dev && p.dev === dev; });
   return {
     produtos: t.produtos.filter(function (p) { return p.status !== 'Morto'; }).map(function (p) { return { id: p.id, code: p.code, nome: p.nome, status: p.status }; }),
     portfolio: t.portfolio.filter(function (p) { return p.visivel !== false; }).map(function (p) { return { id: p.id, nome: p.nome, categoria: p.categoria, code: p.code || '' }; }),
-    pedidos: t.pedidos
+    pedidos: peds
   };
 }
 

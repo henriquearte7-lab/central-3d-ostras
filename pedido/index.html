@@ -136,9 +136,10 @@ nav.bot .badge{background:var(--orange);color:#fff;border-radius:10px;font-size:
 </main>
 
 <main id="vLista" hidden>
+  <input id="busca" type="search" placeholder="Buscar cliente, nº ou item" style="margin-bottom:10px">
   <div class="filters" id="filtros"></div>
   <div id="lista"></div>
-  <p class="note" style="text-align:center">Para gerar o orçamento formal, abra o pedido na <a href="../#pedidos">Central</a>.</p>
+  <p class="note" style="text-align:center" id="listaNota">Aparecem os pedidos anotados neste celular: os abertos e os dos últimos 60 dias.</p>
 </main>
 
 <nav class="bot">
@@ -165,10 +166,12 @@ function toast(m,ms){const t=$('#toast');t.textContent=m;t.hidden=false;clearTim
 function setSync(st,txt){$('#sync').className='sync '+st;$('#sync span').textContent=txt}
 
 let pin=LS.get('o3d_pin',''), cache=LS.get('o3d_pd_cache',{produtos:[],portfolio:[],pedidos:[]}), fila=[];
-let pf='PF', fotos=[], itens=[], filtro='Todos', busy=false;
+let pf='PF', fotos=[], itens=[], filtro='Todos', busy=false, papel=LS.get('o3d_pd_papel',''), busca='', conf='';
+const DEV=(()=>{let d=LS.get('o3d_pd_dev','');if(!d){d='dv'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);LS.set('o3d_pd_dev',d)}return d})();
+const STATUS_ANOT=['Anotado','Orçado','Aprovado'];
 
 async function api(body){
-  const r=await fetch(API_URL,{method:'POST',body:JSON.stringify({...body,pin})});
+  const r=await fetch(API_URL,{method:'POST',body:JSON.stringify({...body,pin,dev:DEV})});
   if(!r.ok)throw new Error('http '+r.status);
   const j=await r.json();if(!j.ok){const e=new Error(j.error);e.code=j.error;throw e}return j;
 }
@@ -213,7 +216,10 @@ $('#salvar').onclick=()=>{
   const its=itens.map(it=>({code:it.code||'',pf:it.pf||'',nome:nomeItem(it),d:String(it.d||'').trim(),q:Math.max(1,parseInt(it.q,10)||1),cor:String(it.cor||'').trim(),pers:String(it.pers||'').trim()})).filter(it=>it.code||it.pf||it.d||it.pers);
   if(!cli){toast('Escreva o nome do cliente.');$('#cli').focus();return}
   if(!its.length){toast('Diga o que o cliente quer em pelo menos um item.');$('#id0')&&$('#id0').focus();return}
-  const pj=pf==='PJ';const ped={num:newNum(),numProv:true,data:todayISO(),cliente:cli,contato:pj?$('#ct').value.trim():'',doc:pj?$('#doc').value.trim():'',email:pj?$('#em').value.trim():'',tel:$('#tel').value.trim(),cidade:$('#cid').value.trim(),pf,canal:$('#canal').value,itens:its,prazo:$('#prazo').value,entrega:$('#ent').value,obs:$('#obs').value.trim(),fotos:[],status:'Anotado',autor:$('#autor').value.trim(),origem:'Anotador',ts:Date.now()};
+  const big=its.find(it=>it.q>5000),past=$('#prazo').value&&$('#prazo').value<todayISO(),chk=(big?'q':'')+(past?'p':'');
+  if(chk&&conf!==chk){conf=chk;toast((past?'A data "precisa até" já passou. ':'')+(big?big.q+' unidades é fora do comum. ':'')+'Toque em Salvar de novo para confirmar.',4500);return}
+  conf='';
+  const pj=pf==='PJ';const ped={num:newNum(),numProv:true,data:todayISO(),cliente:cli,contato:pj?$('#ct').value.trim():'',doc:pj?$('#doc').value.trim():'',email:pj?$('#em').value.trim():'',tel:$('#tel').value.trim(),cidade:$('#cid').value.trim(),pf,canal:$('#canal').value,itens:its,prazo:$('#prazo').value,entrega:$('#ent').value,obs:$('#obs').value.trim(),fotos:[],status:'Anotado',autor:$('#autor').value.trim(),origem:'Anotador',dev:DEV,ts:Date.now()};
   const reg={id:newId('pd'),data:ped,fotos:fotos.slice()};
   fila.push(reg);
   guardaFila().then(ok=>{if(!ok){reg.fotos=[];guardaFila();toast('Memória do celular cheia: o pedido foi salvo sem as fotos.',4500)}
@@ -244,6 +250,7 @@ async function flush(){
   }catch(e){
     if(e.code==='pin'){pin='';LS.set('o3d_pin','');showLock(true)}
     else if(e.code==='bloqueado'){setSync('off','PIN bloqueado 15 min')}
+    else if(e.code==='limite'){setSync('off','Limite por hora atingido');toast('Limite de pedidos por hora atingido. O pedido ficou guardado e sobe na próxima hora.',5000)}
     else if(e.code==='colecao'){setSync('off','Planilha sem a aba pedidos');toast('A planilha ainda não aceita pedidos. O pedido ficou guardado no celular.',4500)}
     else setSync('off','Falha no envio · tento de novo');
   }finally{busy=false;filaUI();if(!$('#vLista').hidden)listRender()}
@@ -252,7 +259,7 @@ async function load(){
   if(!pin){showLock(false);return}
   setSync('busy','Atualizando…');
   try{const j=await api({action:'mobile'});const d=j.data||{};
-    cache={produtos:d.produtos||[],portfolio:d.portfolio||[],pedidos:d.pedidos||[],ts:Date.now()};LS.set('o3d_pd_cache',cache);
+    cache={produtos:d.produtos||[],portfolio:d.portfolio||[],pedidos:d.pedidos||[],ts:Date.now()};papel=j.papel||'';LS.set('o3d_pd_papel',papel);$('#listaNota').textContent=papel==='admin'?'Aparecem todos os pedidos abertos e os dos últimos 60 dias.':'Aparecem os pedidos anotados neste celular: os abertos e os dos últimos 60 dias.';LS.set('o3d_pd_cache',cache);
     $('#lock').hidden=true;setSync('on','Atualizado às '+hora());
     itensRender();
     if(!$('#vLista').hidden)listRender();flush();
@@ -271,7 +278,8 @@ function listRender(){
   if(!fs.includes(filtro))filtro='Todos';
   $('#filtros').innerHTML=fs.map(s=>`<button data-f="${s}" class="${s===filtro?'on':''}">${s} ${s==='Todos'?all.length:all.filter(p=>p.status===s).length}</button>`).join('');
   $$('#filtros button').forEach(b=>b.onclick=()=>{filtro=b.dataset.f;listRender()});
-  const l=filtro==='Todos'?all:all.filter(p=>p.status===filtro);
+  const nrm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),bq=nrm(busca);
+  const l=(filtro==='Todos'?all:all.filter(p=>p.status===filtro)).filter(p=>!bq||nrm([p.num,p.cliente,p.tel,resumo(p)].join(' ')).includes(bq));
   $('#lista').innerHTML=l.length?l.map(p=>`<button class="pd" data-id="${p.id}"><div class="top"><b>${esc(p.cliente)}</b><span class="chip ${CHIP[p.status]||''}">${esc(p.status)}</span></div><small>${esc(resumo(p))}</small><small>${esc(p.num)} · ${fmtDate(p.data)}${p.prazo?' · até '+fmtDate(p.prazo):''}</small></button>`).join(''):'<p class="empty">Nenhum pedido ainda. Toque em <b>Anotar</b>.</p>';
   $$('#lista .pd').forEach(b=>b.onclick=()=>detalhe(all.find(p=>p.id===b.dataset.id)));
 }
@@ -284,12 +292,12 @@ function detalhe(p){
    ${p.obs?`<p>${esc(p.obs)}</p>`:''}
    ${(p.fotos||[]).length?`<div class="thumbs" id="dFotos">${p.fotos.map(id=>`<div data-foto="${esc(id)}"></div>`).join('')}</div>`:''}
    <div class="acts">
-    ${p._q?'<p class="note">Este pedido ainda está só no celular. Ele sobe sozinho quando a internet voltar.</p>':`<div class="f"><label for="stSel">Mudar status</label><select id="stSel">${STATUS.map(s=>`<option${s===p.status?' selected':''}>${s}</option>`).join('')}</select></div>`}
+    ${p._q?'<p class="note">Este pedido ainda está só no celular. Ele sobe sozinho quando a internet voltar.</p>':(papel==='admin'||STATUS_ANOT.includes(p.status))?`<div class="f"><label for="stSel">Mudar status</label><select id="stSel">${(papel==='admin'?STATUS:STATUS_ANOT).map(s=>`<option${s===p.status?' selected':''}>${s}</option>`).join('')}</select>${papel==='admin'?'':'<p class="note">Cancelar, produzir e entregar são feitos na Central.</p>'}</div>`:'<p class="note">Status alterado na Central. Daqui só é possível acompanhar.</p>'}
     ${wa?`<a class="btn wa" href="${wa}" target="_blank" rel="noopener">Chamar no WhatsApp</a>`:''}
-    ${p._q?`<button class="btn" id="rmQ">Apagar do celular</button>`:`<a class="btn" href="../#pedidos">Gerar orçamento na Central</a>`}
+    ${p._q?`<button class="btn" id="rmQ">Apagar do celular</button>`:papel==='admin'?`<a class="btn" href="../#pedidos">Gerar orçamento na Central</a>`:''}
     <button class="btn" id="sClose">Fechar</button></div></div></div>`;
   const bg=$('#sbg');bg.onclick=e=>{if(e.target===bg)fechar()};$('#sClose').onclick=fechar;
-  const st=$('#stSel');if(st)st.onchange=async()=>{const novo=st.value;st.disabled=true;try{const j=await api({action:'patch',col:'pedidos',id:p.id,data:{status:novo}});const i=cache.pedidos.findIndex(x=>x.id===p.id);if(i>=0&&j.data)cache.pedidos[i]=j.data;LS.set('o3d_pd_cache',cache);toast('Status: '+novo+(j.venda?' · venda atualizada para '+j.venda.status:''),3500);fechar();listRender()}catch(e){toast('Sem conexão. Tente de novo.');st.value=p.status;st.disabled=false}};
+  const st=$('#stSel');if(st)st.onchange=async()=>{const novo=st.value;st.disabled=true;try{const j=await api({action:'patch',col:'pedidos',id:p.id,data:{status:novo}});const i=cache.pedidos.findIndex(x=>x.id===p.id);if(i>=0&&j.data)cache.pedidos[i]=j.data;LS.set('o3d_pd_cache',cache);toast('Status: '+novo+(j.venda?' · venda atualizada para '+j.venda.status:''),3500);fechar();listRender()}catch(e){toast(e.code==='permissao'?'Este status só pode ser mudado na Central.':'Sem conexão. Tente de novo.');st.value=p.status;st.disabled=false}};
   $$('#dFotos [data-foto]').forEach(async el=>{try{const j=await api({action:'foto',id:el.dataset.foto});el.innerHTML='<img src="data:'+j.file.mime+';base64,'+j.file.data+'" alt="">'}catch(e){}});
   const rq=$('#rmQ');if(rq)rq.onclick=()=>{if(rq.dataset.c){fila=fila.filter(r=>r.id!==p.id);guardaFila();filaUI();fechar();listRender()}else{rq.dataset.c=1;rq.textContent='Toque de novo para apagar'}};
 }
@@ -297,6 +305,7 @@ function fechar(){$('#sheet').innerHTML=''}
 
 /* ---------- navegação ---------- */
 function aba(lista){$('#vNovo').hidden=lista;$('#vLista').hidden=!lista;$('#tNovo').classList.toggle('on',!lista);$('#tLista').classList.toggle('on',lista);if(lista){listRender();if(Date.now()-(cache.ts||0)>15000)load()}window.scrollTo(0,0)}
+$('#busca').oninput=e=>{busca=e.target.value;listRender()};
 $('#tNovo').onclick=()=>aba(false);$('#tLista').onclick=()=>aba(true);
 
 resetForm(LS.get('o3d_pd_rasc',null)||{});
