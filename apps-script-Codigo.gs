@@ -5,22 +5,28 @@
  * v4: PIN separado para o anotador, gravação parcial (patch), numeração sem repetição,
  *     fotos de pedidos em pasta privada, status do pedido sincronizado com a venda,
  *     bloqueio após muitas tentativas de PIN errado.
+ * v6: dois códigos de acesso (grupos HR e RA), cada registro guarda quem criou, só o grupo que criou
+ *     exclui, e toda alteração vai para a aba 'historico' (quem, quando, o que mudou, como estava).
  * v5: anotador só cria pedidos e avança status até Aprovado; vê só os pedidos do próprio aparelho;
  *     limite de pedidos/fotos por hora; freio de PIN não bloqueia a Central; reserva de orçamento
  *     (sem orçamento em dobro); celular recebe só pedidos abertos ou dos últimos 60 dias.
  *
  * Depois de colar: publique uma nova versão em Implantar > Gerenciar implantações.
  */
-const PIN = '1234';           // PIN da Central: acesso total
-const PIN_ANOTADOR = '0000';  // PIN do anotador: só catálogo e pedidos
+// Códigos de acesso (escreva em MAIÚSCULAS; na entrada tanto faz maiúscula ou minúscula).
+// Os dois veem e editam tudo. Excluir: só o grupo que criou o registro.
+// Registros antigos, sem dono, só o grupo HR exclui.
+const ACESSOS = {
+  'CODIGO_HR': { grupo: 'HR', nomes: ['Henrique', 'Rosângela'] },
+  'CODIGO_RA': { grupo: 'RA', nomes: ['Renato', 'Andressa'] }
+};
+const GRUPO_LEGADO = 'HR';
 
 const ABAS = ['produtos', 'vendas', 'investimentos', 'testes', 'propostas', 'estoque', 'movimentos', 'portfolio', 'pedidos', 'config'];
 const NOME_PLANILHA = 'Central 3D Ostras — dados';
 const NOME_PASTA = 'Central 3D Ostras — fotos do portfólio';
 const NOME_PASTA_PEDIDOS = 'Central 3D Ostras — fotos de pedidos (privada)';
-const ACOES_ANOTADOR = ['mobile', 'upload', 'foto', 'seq', 'set', 'patch'];
-const STATUS_ANOTADOR = ['Anotado', 'Orçado', 'Aprovado'];
-const LIMITE_HORA = { pedidos: 30, fotos: 60 };
+const ABA_HIST = 'historico';
 
 function configurar() { atualizar(); }
 
@@ -28,7 +34,7 @@ function atualizar() {
   const ss = planilha_();
   ABAS.forEach(aba_);
   ss.getSheets().forEach(function (sh) {
-    if (ABAS.indexOf(sh.getName()) < 0 && ss.getSheets().length > 1) ss.deleteSheet(sh);
+    if (ABAS.indexOf(sh.getName()) < 0 && sh.getName() !== ABA_HIST && ss.getSheets().length > 1) ss.deleteSheet(sh);
   });
   if (aba_('produtos').getLastRow() < 2) SEMENTE_PRODUTOS.forEach(function (p) { gravar_('produtos', p.id, p); });
   if (!linha_(aba_('config'), 'params')) gravar_('config', 'params', SEMENTE_PARAMS);
@@ -41,12 +47,12 @@ function atualizar() {
   }
   if (aba_('portfolio').getLastRow() < 2) SEMENTE_PORTFOLIO.forEach(function (p) { gravar_('portfolio', p.id, p); });
   if (!linha_(aba_('config'), 'vitrine')) gravar_('config', 'vitrine', SEMENTE_VITRINE);
-  pasta_(); pastaPedidos_();
+  pasta_(); pastaPedidos_(); hist_();
   Logger.log('Pronto. Planilha: ' + ss.getUrl());
 }
 
 function doGet() {
-  return saida_({ ok: true, app: 'Central 3D Ostras', versao: 5 });
+  return saida_({ ok: true, app: 'Central 3D Ostras', versao: 6 });
 }
 
 function doPost(e) {
@@ -54,91 +60,131 @@ function doPost(e) {
   try { b = JSON.parse(e.postData.contents); } catch (err) { return saida_({ ok: false, error: 'formato' }); }
   try {
     if (b.action === 'vitrine') return saida_({ ok: true, data: vitrine_() });
-    var papel = papel_(b.pin);
-    if (papel === 'bloqueado') return saida_({ ok: false, error: 'bloqueado' });
-    if (!papel) return saida_({ ok: false, error: 'pin' });
-    if (papel === 'anotador') {
-      if (ACOES_ANOTADOR.indexOf(b.action) < 0) return saida_({ ok: false, error: 'permissao' });
-      if ((b.action === 'set' || b.action === 'patch') && b.col !== 'pedidos') return saida_({ ok: false, error: 'permissao' });
-    }
-    if (b.action === 'all') return saida_({ ok: true, data: tudo_(), papel: papel });
-    if (b.action === 'mobile') return saida_({ ok: true, data: mobile_(papel, String(b.dev || '')), papel: papel });
-    if (b.action === 'upload') {
-      if (papel === 'anotador' && !cota_('fotos')) return saida_({ ok: false, error: 'limite' });
-      return saida_({ ok: true, file: upload_(b, papel) });
-    }
+    var quem = acesso_(b.pin);
+    if (quem === 'bloqueado') return saida_({ ok: false, error: 'bloqueado' });
+    if (!quem) return saida_({ ok: false, error: 'pin' });
+    quem.pessoa = quem.nomes.indexOf(String(b.pessoa || '')) >= 0 ? String(b.pessoa) : '';
+    var info = { grupo: quem.grupo, nomes: quem.nomes, pessoa: quem.pessoa };
+    if (b.action === 'login') return saida_({ ok: true, acesso: info });
+    if (b.action === 'all') return saida_({ ok: true, data: tudo_(), acesso: info });
+    if (b.action === 'mobile') return saida_({ ok: true, data: mobile_(), acesso: info, papel: 'admin' });
+    if (b.action === 'historico') return saida_({ ok: true, data: lerHist_(Number(b.limite) || 500) });
+    if (b.action === 'upload') { var up = upload_(b, quem); log_(quem, 'Enviou foto', b.dest === 'pedido' ? 'pedidos' : 'portfolio', up.id, String(b.name || ''), '', ''); return saida_({ ok: true, file: up }); }
     if (b.action === 'foto') return saida_({ ok: true, file: foto_(String(b.id || '')) });
-    if (b.action === 'trash') { lixeira_(String(b.id || '')); return saida_({ ok: true }); }
+    if (b.action === 'trash') { var tr = lixeira_(String(b.id || ''), quem); if (tr === 'permissao') return saida_({ ok: false, error: 'permissao' }); return saida_({ ok: true }); }
     var lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
       if (b.action === 'seq') return saida_({ ok: true, n: seq_(String(b.nome || ''), Number(b.min) || 0) });
-      if (b.action === 'reservar' && papel === 'admin') return saida_({ ok: true, data: reservar_(String(b.id || ''), b) });
+      if (b.action === 'reservar') { var rv = reservar_(String(b.id || ''), b, quem); return saida_({ ok: true, data: rv }); }
       if (ABAS.indexOf(b.col) < 0 || !b.id) return saida_({ ok: false, error: 'colecao' });
-      var id = String(b.id);
+      var id = String(b.id), antes = ler_(b.col, id);
       if (b.action === 'set') {
-        // o anotador só cria pedidos; reenvio do mesmo pedido não duplica nem sobrescreve
         var dados = b.data || {};
-        if (papel === 'anotador') {
-          if (linha_(aba_(b.col), id)) return saida_({ ok: true, existia: true });
-          if (!cota_('pedidos')) return saida_({ ok: false, error: 'limite' });
-          dados.status = 'Anotado'; delete dados.propostaId; delete dados.vendaId;
-        }
+        delete dados._criadoPor; delete dados._criadoPessoa; delete dados._criadoEm;
+        if (antes) { dados._criadoPor = antes._criadoPor || ''; dados._criadoPessoa = antes._criadoPessoa || ''; dados._criadoEm = antes._criadoEm || ''; }
+        else { dados._criadoPor = quem.grupo; dados._criadoPessoa = quem.pessoa; dados._criadoEm = agora_(); }
         gravar_(b.col, id, dados);
-      } else if (b.action === 'patch') {
+        log_(quem, antes ? 'Alterou' : 'Criou', b.col, id, resumo_(dados, id), antes ? difs_(antes, dados) : '', antes);
+        return saida_({ ok: true, dono: { _criadoPor: dados._criadoPor, _criadoPessoa: dados._criadoPessoa, _criadoEm: dados._criadoEm } });
+      }
+      if (b.action === 'patch') {
         var campos = b.data || {};
-        if (papel === 'anotador') {
-          if (STATUS_ANOTADOR.indexOf(campos.status) < 0) return saida_({ ok: false, error: 'permissao' });
-          var alvo = ler_(b.col, id);
-          if (!alvo || !alvo.dev || alvo.dev !== String(b.dev || '') || STATUS_ANOTADOR.indexOf(alvo.status) < 0) return saida_({ ok: false, error: 'permissao' });
-          campos = { status: campos.status };
-        }
+        delete campos._criadoPor; delete campos._criadoPessoa; delete campos._criadoEm;
         var rec = patch_(b.col, id, campos);
         if (!rec) return saida_({ ok: false, error: 'naoexiste' });
-        var extra = b.col === 'pedidos' && campos.status ? sincronizaVenda_(rec) : null;
+        log_(quem, 'Alterou', b.col, id, resumo_(rec, id), difs_(antes, rec), antes);
+        var extra = b.col === 'pedidos' && campos.status ? sincronizaVenda_(rec, quem) : null;
         return saida_({ ok: true, data: rec, venda: extra });
-      } else if (b.action === 'delete' && papel === 'admin') apagar_(b.col, id);
-      else return saida_({ ok: false, error: 'acao' });
+      }
+      if (b.action === 'delete') {
+        if (!antes) return saida_({ ok: true });
+        if (!podeExcluir_(antes, quem)) return saida_({ ok: false, error: 'permissao', dono: antes._criadoPor || GRUPO_LEGADO });
+        apagar_(b.col, id);
+        log_(quem, 'Excluiu', b.col, id, resumo_(antes, id), '', antes);
+        return saida_({ ok: true });
+      }
+      return saida_({ ok: false, error: 'acao' });
     } finally { lock.releaseLock(); }
-    return saida_({ ok: true });
   } catch (err) {
     return saida_({ ok: false, error: String(err) });
   }
 }
 
-/* ---------- acesso: dois PINs e freio contra tentativas ---------- */
-function papel_(pin) {
-  pin = String(pin || '');
-  if (pin && pin === String(PIN)) return 'admin';           // a Central nunca é bloqueada
+/* ---------- acesso: dois códigos, freio contra tentativas ---------- */
+function acesso_(pin) {
   var cache = CacheService.getScriptCache();
   var falhas = Number(cache.get('falhas') || 0);
-  if (falhas >= 30) { Utilities.sleep(3000); return 'bloqueado'; }
-  if (pin && pin === String(PIN_ANOTADOR)) return 'anotador';
+  pin = String(pin || '').trim().toUpperCase();
+  var a = ACESSOS[pin];
+  if (a && falhas < 60) return { grupo: a.grupo, nomes: a.nomes.slice() };
+  if (falhas >= 60) { Utilities.sleep(3000); return 'bloqueado'; }  // muitas tentativas erradas: pausa de 15 min para todos
   cache.put('falhas', String(falhas + 1), 900);
-  Utilities.sleep(1200);
+  Utilities.sleep(1500);
   return null;
 }
-function cota_(tipo) {
-  var cache = CacheService.getScriptCache(), k = 'cota_' + tipo + '_' + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyyMMddHH');
-  var n = Number(cache.get(k) || 0);
-  if (n >= LIMITE_HORA[tipo]) return false;
-  cache.put(k, String(n + 1), 3700);
-  return true;
-}
+function podeExcluir_(rec, quem) { return (rec._criadoPor || GRUPO_LEGADO) === quem.grupo; }
 /* reserva o orçamento do pedido: o primeiro que pedir fica com ele, o segundo recebe o já reservado */
-function reservar_(id, b) {
+function reservar_(id, b, quem) {
   var ped = ler_('pedidos', id);
   if (!ped) throw new Error('naoexiste');
-  if (ped.propostaId && !b.forcar) return ped;
-  return patch_('pedidos', id, { propostaId: String(b.propostaId || ''), vendaId: String(b.vendaId || ''), status: ped.status === 'Anotado' ? 'Orçado' : ped.status });
+  if (ped.propostaId) {
+    // só refaz a reserva se o orçamento reservado não existe E a reserva tem mais de 2 minutos (não está sendo criado agora)
+    if (!b.forcar || ler_('propostas', ped.propostaId) || Date.now() - Number(ped.reservaEm || 0) < 120000) return ped;
+  }
+  var novo = patch_('pedidos', id, { propostaId: String(b.propostaId || ''), vendaId: String(b.vendaId || ''), reservaEm: Date.now(), status: ped.status === 'Anotado' ? 'Orçado' : ped.status });
+  log_(quem, 'Gerou orçamento', 'pedidos', id, resumo_(novo, id), difs_(ped, novo), ped);
+  return novo;
+}
+
+/* ---------- histórico de alterações ---------- */
+function hist_() {
+  var sh = planilha_().getSheetByName(ABA_HIST);
+  if (!sh) {
+    sh = planilha_().insertSheet(ABA_HIST);
+    sh.appendRow(['data e hora', 'grupo', 'pessoa', 'ação', 'onde', 'id', 'item', 'o que mudou', 'como estava (antes)']);
+    sh.setFrozenRows(1); sh.setColumnWidth(8, 420); sh.setColumnWidth(9, 300);
+  }
+  return sh;
+}
+function agora_() { return Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd HH:mm:ss'); }
+function log_(quem, acao, col, id, item, mudou, antes) {
+  try {
+    var a = antes && typeof antes === 'object' ? JSON.stringify(antes) : String(antes || '');
+    hist_().appendRow([agora_(), quem.grupo, quem.pessoa || '', acao, col, String(id), String(item || '').slice(0, 200), String(mudou || '').slice(0, 5000), a.slice(0, 45000)]);
+  } catch (e) {}
+}
+function lerHist_(limite) {
+  var sh = hist_(), n = sh.getLastRow();
+  if (n < 2) return [];
+  var ini = Math.max(2, n - limite + 1);
+  return sh.getRange(ini, 1, n - ini + 1, 8).getDisplayValues().reverse().map(function (r) {
+    return { quando: r[0], grupo: r[1], pessoa: r[2], acao: r[3], onde: r[4], id: r[5], item: r[6], mudou: r[7] };
+  });
+}
+function resumo_(d, id) {
+  if (!d) return id;
+  var c = d.cli && d.cli.empresa;
+  return [d.num, d.code, d.nome || d.cliente || c || d.descricao || d.item || d.d, d.status].filter(function (x) { return x; }).join(' · ') || id;
+}
+function curto_(v) { var t = typeof v === 'object' ? JSON.stringify(v) : String(v === undefined ? '' : v); return t.length > 120 ? t.slice(0, 117) + '…' : t; }
+function difs_(a, b) {
+  if (!a) return '';
+  var ks = {}, out = [];
+  Object.keys(a).concat(Object.keys(b || {})).forEach(function (k) { ks[k] = 1; });
+  Object.keys(ks).forEach(function (k) {
+    if (k === 'ts' || k === 'id' || k.charAt(0) === '_') return;
+    var x = JSON.stringify(a[k]), y = JSON.stringify((b || {})[k]);
+    if (x !== y) out.push(k + ': ' + curto_(a[k]) + ' → ' + curto_((b || {})[k]));
+  });
+  return out.join(' | ');
 }
 
 /* ---------- celular: só catálogo e pedidos, sem finanças ---------- */
-function mobile_(papel, dev) {
+function mobile_() {
   var t = tudo_(['produtos', 'portfolio', 'pedidos']);
   var corte = Utilities.formatDate(new Date(Date.now() - 60 * 864e5), 'America/Sao_Paulo', 'yyyy-MM-dd');
   var peds = t.pedidos.filter(function (p) { return ['Entregue', 'Cancelado'].indexOf(p.status) < 0 || String(p.data || '') >= corte; });
-  if (papel !== 'admin') peds = peds.filter(function (p) { return dev && p.dev === dev; });
   return {
     produtos: t.produtos.filter(function (p) { return p.status !== 'Morto'; }).map(function (p) { return { id: p.id, code: p.code, nome: p.nome, status: p.status }; }),
     portfolio: t.portfolio.filter(function (p) { return p.visivel !== false; }).map(function (p) { return { id: p.id, nome: p.nome, categoria: p.categoria, code: p.code || '' }; }),
@@ -156,7 +202,7 @@ function seq_(nome, min) {
 }
 
 /* ---------- pedido ↔ venda ---------- */
-function sincronizaVenda_(ped) {
+function sincronizaVenda_(ped, quem) {
   if (!ped.vendaId) return null;
   var v = ler_('vendas', ped.vendaId);
   if (!v) return null;
@@ -165,7 +211,9 @@ function sincronizaVenda_(ped) {
   else if (ped.status === 'Entregue' && (st === 'Orçamento enviado' || st === 'Em produção')) novo = 'Entregue';
   else if ((ped.status === 'Em produção' || ped.status === 'Aprovado') && st === 'Orçamento enviado') novo = 'Em produção';
   if (novo === st) return null;
-  return patch_('vendas', ped.vendaId, { status: novo });
+  var r = patch_('vendas', ped.vendaId, { status: novo });
+  log_(quem, 'Alterou (automático)', 'vendas', ped.vendaId, resumo_(r, ped.vendaId), 'status: ' + st + ' → ' + novo + ' (pedido ' + (ped.num || ped.id) + ' ficou ' + ped.status + ')', v);
+  return r;
 }
 
 /* ---------- página pública: só itens visíveis, sem dados internos ---------- */
@@ -191,13 +239,14 @@ function pastaPorChave_(chave, nome) {
   props.setProperty(chave, f.getId());
   return f;
 }
-function upload_(b, papel) {
+function upload_(b, quem) {
   var bytes = Utilities.base64Decode(String(b.data || ''));
   if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Error('arquivo');
   var mime = /^image\/(jpeg|png|webp)$/.test(b.mime) ? b.mime : 'image/jpeg';
   var blob = Utilities.newBlob(bytes, mime, String(b.name || 'foto.jpg').slice(0, 80));
-  if (b.dest === 'pedido' || papel === 'anotador') return { id: pastaPedidos_().createFile(blob).getId() }; // privada: sem link público
+  if (b.dest === 'pedido') { var fp = pastaPedidos_().createFile(blob); fp.setDescription('grupo:' + quem.grupo); return { id: fp.getId() }; } // privada: sem link público
   var file = pasta_().createFile(blob);
+  file.setDescription('grupo:' + quem.grupo);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   return { id: file.getId() };
 }
@@ -208,10 +257,16 @@ function foto_(id) {
   var bl = file.getBlob();
   return { mime: bl.getContentType(), data: Utilities.base64Encode(bl.getBytes()) };
 }
-function lixeira_(id) {
+function lixeira_(id, quem) {
   if (!id) return;
   var file = DriveApp.getFileById(id), it = file.getParents(), ps = [pasta_().getId(), pastaPedidos_().getId()];
-  while (it.hasNext()) { if (ps.indexOf(it.next().getId()) >= 0) { file.setTrashed(true); return; } }
+  var dono = (String(file.getDescription() || '').match(/grupo:(\w+)/) || [])[1] || GRUPO_LEGADO;
+  while (it.hasNext()) {
+    if (ps.indexOf(it.next().getId()) >= 0) {
+      if (dono !== quem.grupo) return 'permissao';
+      file.setTrashed(true); log_(quem, 'Apagou foto', 'drive', id, file.getName(), '', ''); return;
+    }
+  }
 }
 
 /* ---------- internos ---------- */

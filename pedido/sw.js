@@ -1,5 +1,5 @@
 /* Guarda a página do anotador para abrir sem internet. Os dados vão pela fila do próprio app. */
-const CACHE = 'pedidos-3dostras-v3';
+const CACHE = 'pedidos-3dostras-v4';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
