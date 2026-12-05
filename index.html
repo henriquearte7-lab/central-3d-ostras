@@ -147,7 +147,8 @@ details.params[open] summary{margin-bottom:10px}
 .items-ed{display:flex;flex-direction:column;gap:8px}
 .items-ed .it{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.6fr) 70px 95px 95px 32px;gap:6px;align-items:end}
 .items-ed .it .f label{font-size:11.5px}
-@media (max-width:640px){.items-ed .it{grid-template-columns:1fr 1fr;padding:10px;border:1px solid var(--line);border-radius:8px}.items-ed .it .x{justify-self:end}}
+.items-ed.cs .it{grid-template-columns:minmax(0,1.3fr) minmax(0,1.6fr) 70px 95px 32px}
+@media (max-width:640px){.items-ed.cs .it,.items-ed .it{grid-template-columns:1fr 1fr;padding:10px;border:1px solid var(--line);border-radius:8px}.items-ed .it .x{justify-self:end}}
 .pick{display:flex;flex-direction:column;gap:6px}
 .pick button{display:flex;justify-content:space-between;gap:12px;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:10px 12px;cursor:pointer}
 .pick button:hover{background:var(--hover);border-color:var(--accent)}
@@ -291,6 +292,7 @@ table.items{width:100%;border-collapse:collapse;font-variant-numeric:tabular-num
       <a href="#calculadora">Calculadora</a>
       <a href="#propostas">Propostas</a>
       <a href="#vendas">Vendas</a>
+      <a href="#parceiros">Parceiros</a>
       <a href="#produtos">Produtos</a>
       <a href="#estoque">Estoque</a>
       <a href="#portfolio">Portfólio</a>
@@ -384,7 +386,7 @@ const EF=[['nome','Nome da empresa'],['slogan','Slogan'],['dados','Dados no cabe
   ['obs','Observações padrão','ta'],['rodapeE','Rodapé (esquerda)','ta'],['rodapeD','Rodapé (direita)','ta']];
 
 /* ---------- Estado ---------- */
-const S={P:{...DP},E:{...DE},C:{},produtos:[],vendas:[],investimentos:[],testes:[],propostas:[],estoque:[],movimentos:[],portfolio:[],pedidos:[]};
+const S={P:{...DP},E:{...DE},C:{},produtos:[],vendas:[],investimentos:[],testes:[],propostas:[],estoque:[],movimentos:[],portfolio:[],pedidos:[],parceiros:[],comissoes:[],consignados:[]};
 
 const carga=()=>S.P.cartao+S.P.das+S.P.mkt;
 
@@ -423,11 +425,11 @@ function prodStats(p){
 const itemTotal=it=>num(it.q)*num(it.vu);
 const itemMargem=it=>{const t=itemTotal(it);return t-num(it.q)*num(it.cu)-(it.passa?0:t*carga())};
 function vendaCalc(v){let total=0,cust=0,tax=0;(v.itens||[]).forEach(it=>{const t=itemTotal(it);total+=t;cust+=num(it.q)*num(it.cu);if(!it.passa)tax+=t*carga()});
-  const margem=total-cust-tax;return {total,cust,tax,margem,mh:num(v.horas)>0?margem/num(v.horas):null}}
+  const com=num(v.comissao),margem=total-cust-tax-com;return {total,cust,tax,com,margem,mh:num(v.horas)>0?margem/num(v.horas):null}}
 
 /* ---------- Banco: Planilha Google via Apps Script ---------- */
 const API_URL='https://script.google.com/macros/s/AKfycbywlMxit6uezRQN6guIEeavW5KsqIL_JKDx7rjhTt83XBizOihFicwqHocWpwZ29aCI/exec';
-const COLS=['produtos','vendas','investimentos','testes','propostas','estoque','movimentos','portfolio','pedidos'];
+const COLS=['produtos','vendas','investimentos','testes','propostas','estoque','movimentos','portfolio','pedidos','parceiros','comissoes','consignados'];
 let online=false, booted=false, pin=LS.get('o3d_pin',''), pessoa=LS.get('o3d_pessoa',''), ACESSO={grupo:'',nomes:[]}, pending=0, lastLoad=0;
 const donoDe=r=>r&&r._criadoPor||'HR', podeExcluir=r=>!API_URL||donoDe(r)===ACESSO.grupo;
 let seq=0;const newId=p=>p+Date.now().toString(36)+(seq++).toString(36)+Math.random().toString(36).slice(2,6);
@@ -537,7 +539,7 @@ function xlsx(sheets,name){
 }
 const r2=n=>Math.round((+n||0)*100)/100;
 const rowsVendas=vs=>vs.map(v=>{const c=vendaCalc(v);return {'Data':fmtDate(v.data),'Cliente':v.cliente||'','Canal':v.canal||'','Cidade':v.cidade||'','PF/PJ':v.pf||'',
-  'Itens':(v.itens||[]).map(i=>nf(num(i.q),2)+'× '+(i.code||i.d||'Avulso')).join('; '),'Total (R$)':r2(c.total),'Custo (R$)':r2(c.cust),'Taxas (R$)':r2(c.tax),'Margem (R$)':r2(c.margem),
+  'Itens':(v.itens||[]).map(i=>nf(num(i.q),2)+'× '+(i.code||i.d||'Avulso')).join('; '),'Total (R$)':r2(c.total),'Custo (R$)':r2(c.cust),'Taxas (R$)':r2(c.tax),'Parceiro':v.parceiroId?pcNome(v.parceiroId):'','Comissão (R$)':r2(c.com),'Margem (R$)':r2(c.margem),
   'Horas':num(v.horas),'Margem/hora (R$)':c.mh!=null?r2(c.mh):'','Status':v.status||'','Nota emitida':v.nota||'','Tipo de receita':v.tipo||'','Observação':v.obs||''}});
 const rowsItens=vs=>vs.flatMap(v=>(v.itens||[]).map(i=>{const p=S.produtos.find(x=>x.code===i.code);return {'Data':fmtDate(v.data),'Cliente':v.cliente||'','Status':v.status||'','Código':i.code||'','Produto':p?p.nome:(i.d||''),
   'Qtd':num(i.q),'Valor unit. (R$)':r2(i.vu),'Total (R$)':r2(itemTotal(i)),'Custo unit. (R$)':r2(i.cu),'Margem (R$)':r2(itemMargem(i))}}));
@@ -558,7 +560,7 @@ function meiRows(ano){
 }
 
 /* ---------- Navegação ---------- */
-const VIEWS={painel:vPainel,pedidos:vPedidos,calculadora:vCalc,propostas:vPropostas,vendas:vVendas,produtos:vProdutos,estoque:vEstoque,portfolio:vPortfolio,investimento:vInvest,testes:vTestes,relatorios:vRelatorios,parametros:vParams,historico:vHistorico};
+const VIEWS={painel:vPainel,pedidos:vPedidos,calculadora:vCalc,propostas:vPropostas,vendas:vVendas,parceiros:vParceiros,produtos:vProdutos,estoque:vEstoque,portfolio:vPortfolio,investimento:vInvest,testes:vTestes,relatorios:vRelatorios,parametros:vParams,historico:vHistorico};
 const view=()=>{const h=location.hash.slice(1);return VIEWS[h]?h:'painel'};
 function render(){const v=view();$$('#tabs a').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+v));VIEWS[v]();}
 window.addEventListener('hashchange',()=>{if(API_URL&&!online)return;render();window.scrollTo(0,0)});
@@ -759,7 +761,7 @@ function vVendas(){
   $('#main').innerHTML=offBanner()+head('Vendas e orçamentos','Registre todo orçamento, inclusive o que não fechar. Só conta como receita o que estiver Entregue ou Pago. Preencha as horas gastas: sem elas o R$/hora mente.','<button class="btn" id="vXls">Exportar Excel</button><button class="btn pri" id="vNew">+ Nova venda</button>')+
   `<div class="filters">${['Todas',...STATUS_V].map(s=>`<button data-f="${s}" class="${s===vFilter?'on':''}">${s} <span class="num">${s==='Todas'?vs.length:vs.filter(v=>v.status===s).length}</span></button>`).join('')}</div>`+
   (list.length?`<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Cliente</th><th>Itens</th><th>Canal</th><th class="r">Total</th><th class="r">Margem</th><th class="r">Horas</th><th class="r">R$/hora</th><th>Status</th><th>Nota</th></tr></thead><tbody>
-  ${list.map(v=>{const c=vendaCalc(v),semC=(v.itens||[]).some(i=>!num(i.cu)&&!i.passa&&num(i.vu)>0);return `<tr class="click" data-id="${v.id}"><td class="num">${fmtDate(v.data)}</td><td><b>${esc(v.cliente||'—')}</b><small>${esc([v.cidade,v.pf].filter(Boolean).join(' · '))}</small></td><td>${(v.itens||[]).map(i=>esc(nf(num(i.q),0)+'× '+(i.code||i.d||'Avulso'))).join('<br>')}${semC?'<br><span class="chip warn">custo não informado</span>':''}</td><td>${esc(v.canal||'')}</td><td class="r">${brl(c.total)}</td><td class="r">${brl(c.margem)}<small>${c.total>0?pct(c.margem/c.total)+' da venda':'—'}</small></td><td class="r">${nf(v.horas)}</td><td class="r">${c.mh!=null?brl(c.mh):'—'}</td><td>${chipV(v.status)}</td><td>${esc(v.nota||'')}</td></tr>`}).join('')}
+  ${list.map(v=>{const c=vendaCalc(v),semC=(v.itens||[]).some(i=>!num(i.cu)&&!i.passa&&num(i.vu)>0);return `<tr class="click" data-id="${v.id}"><td class="num">${fmtDate(v.data)}</td><td><b>${esc(v.cliente||'—')}</b><small>${esc([v.cidade,v.pf].filter(Boolean).join(' · '))}</small></td><td>${(v.itens||[]).map(i=>esc(nf(num(i.q),0)+'× '+(i.code||i.d||'Avulso'))).join('<br>')}${semC?'<br><span class="chip warn">custo não informado</span>':''}</td><td>${esc(v.canal||'')}${v.parceiroId?`<small>${esc(pcNome(v.parceiroId))}${c.com?' · comissão '+brl(c.com):''}</small>`:''}</td><td class="r">${brl(c.total)}</td><td class="r">${brl(c.margem)}<small>${c.total>0?pct(c.margem/c.total)+' da venda':'—'}</small></td><td class="r">${nf(v.horas)}</td><td class="r">${c.mh!=null?brl(c.mh):'—'}</td><td>${chipV(v.status)}</td><td>${esc(v.nota||'')}</td></tr>`}).join('')}
   </tbody><tfoot><tr><td colspan="4">${list.length} ${list.length===1?'registro':'registros'}</td><td class="r">${brl(tot.t)}</td><td class="r">${brl(tot.m)}<small>${tot.t>0?pct(tot.m/tot.t)+' da venda':''}</small></td><td class="r">${nf(tot.h)}</td><td class="r">${tot.h?brl(tot.m/tot.h):'—'}</td><td colspan="2"></td></tr></tfoot></table></div>`
   :`<div class="tw"><p class="empty">${vs.length?'Nenhum registro com este status.':'Nenhuma venda ainda. Use <b>+ Nova venda</b>, ou registre direto de uma proposta pronta.'}</p></div>`);
   $('#vNew').onclick=()=>vendaForm({data:todayISO(),status:'Orçamento enviado',canal:'Instagram',pf:'PJ',nota:'Não',tipo:'Comércio',itens:[{code:'',d:'',q:1,vu:0,cu:0}]});
@@ -784,13 +786,19 @@ function vendaForm(v){
   <fieldset style="margin-top:18px"><legend>Itens</legend><div class="items-ed" id="vItems">${itemsHTML()}</div>
     <button class="btn sm" id="vAdd" style="margin-top:8px">+ Item</button>
     <p class="hint" style="color:var(--mute);font-size:12.5px;margin:6px 0 0">Ao escolher um produto, o custo unitário vem da aba Produtos e fica guardado nesta venda. Item avulso: informe o custo à mão.</p></fieldset>
+  <fieldset style="margin-top:14px"><legend>Parceiro e comissão</legend><div class="grid">
+    ${fld('v_pc','Vendido por / ponto de revenda',v.parceiroId||'',{sel:[['','Venda própria (sem parceiro)'],...S.parceiros.slice().sort((a,b)=>String(a.nome).localeCompare(b.nome)).map(p=>[p.id,p.nome+(num(p.pct)?' · '+nf(num(p.pct),1)+'%':'')])]})}
+    ${fld('v_com','Comissão desta venda',v.comissao?n2(v.comissao):'',{dec:1,suf:'R$',hint:'Calculada pelo % do parceiro; pode ajustar. Entra como custo da venda. O pagamento é registrado na aba Parceiros.'})}
+  </div></fieldset>
   <div class="grid">
     ${fld('v_horas','Horas gastas',v.horas??'',{dec:1,suf:'h',hint:'Atendimento + produção + entrega.'})}
     ${fld('v_nota','Nota emitida',v.nota,{sel:['Sim','Não']})}${fld('v_tipo','Tipo de receita',v.tipo,{sel:['Comércio','Serviço']})}
     ${fld('v_obs','Observação',v.obs||'',{full:true})}
   </div><div class="card" id="vPrev" style="margin-top:14px"></div>`,
   `${v.id?'<button class="btn danger" id="vDel">Excluir</button>':''}<span class="sp"></span><button class="btn" data-close>Cancelar</button><button class="btn pri" id="vSave">Salvar</button>`);
-  const prev=()=>{const c=vendaCalc(v);$('#vPrev').innerHTML=`<div class="lines"><div><span>Total</span><span>${brl(c.total)}</span></div><div><span>Custo</span><span>${brl(c.cust)}</span></div><div><span>Taxas (${pct(carga())})</span><span>${brl(c.tax)}</span></div><div class="tot"><span>Margem</span><span>${brl(c.margem)}</span></div><div><span>Margem por hora</span><span>${num(v_('v_horas'))?brl(c.margem/num(v_('v_horas'))):'—'}</span></div></div>`};
+  let comAuto=!v.comissao;
+  const comSug=()=>{const pc=S.parceiros.find(x=>x.id===v_('v_pc'));if(!pc||!num(pc.pct))return 0;let t=0;v.itens.forEach(it=>{if(!it.passa)t+=itemTotal(it)});return +(t*num(pc.pct)/100).toFixed(2)};
+  const prev=()=>{if(comAuto&&$('#v_com')){const sg=comSug();$('#v_com').value=sg?n2(sg):''}v.comissao=num(v_('v_com'));const c=vendaCalc(v);$('#vPrev').innerHTML=`<div class="lines"><div><span>Total</span><span>${brl(c.total)}</span></div><div><span>Custo</span><span>${brl(c.cust)}</span></div><div><span>Taxas (${pct(carga())})</span><span>${brl(c.tax)}</span></div>${c.com?`<div><span>Comissão (${esc(pcNome(v_('v_pc')))})</span><span>${brl(c.com)}</span></div>`:''}<div class="tot"><span>Margem</span><span>${brl(c.margem)}</span></div><div><span>Margem por hora</span><span>${num(v_('v_horas'))?brl(c.margem/num(v_('v_horas'))):'—'}</span></div></div>`};
   const box=$('#vItems');
   box.addEventListener('input',e=>{const r=e.target.closest('.it');if(!r)return;const it=v.itens[+r.dataset.i],k=e.target.dataset.k;if(k==='d')it.d=e.target.value;else if(k&&k!=='code')it[k]=num(e.target.value);prev()});
   box.addEventListener('change',e=>{const r=e.target.closest('.it');if(!r||e.target.dataset.k!=='code')return;const i=+r.dataset.i,it=v.itens[i];it.code=e.target.value;const p=S.produtos.find(x=>x.code===it.code);
@@ -798,9 +806,10 @@ function vendaForm(v){
     box.innerHTML=itemsHTML();prev()});
   box.addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(b){if(v.itens.length<2){toast('A venda precisa de pelo menos 1 item.');return}v.itens.splice(+b.dataset.rm,1);box.innerHTML=itemsHTML();prev()}});
   $('#vAdd').onclick=()=>{v.itens.push({code:'',d:'',q:1,vu:0,cu:0});box.innerHTML=itemsHTML();prev()};
-  bg.addEventListener('input',e=>{if(e.target.id==='v_horas')prev()});prev();
+  bg.addEventListener('input',e=>{if(e.target.id==='v_com')comAuto=false;if(e.target.id==='v_horas'||e.target.id==='v_com')prev()});
+  $('#v_pc').onchange=()=>{comAuto=true;if(v_('v_pc'))$('#v_canal').value='Revenda / parceiro';else $('#v_com').value='';prev()};prev();
   $('#vSave').onclick=async()=>{const d={data:v_('v_data'),status:v_('v_status'),cliente:v_('v_cli').trim(),canal:v_('v_canal'),cidade:v_('v_cid').trim(),pf:v_('v_pf'),
-      itens:v.itens.map(it=>({code:it.code||'',d:it.d||'',q:num(it.q),vu:num(it.vu),cu:num(it.cu),...(it.passa?{passa:true}:{})})),horas:num(v_('v_horas')),nota:v_('v_nota'),tipo:v_('v_tipo'),obs:v_('v_obs'),
+      itens:v.itens.map(it=>({code:it.code||'',d:it.d||'',q:num(it.q),vu:num(it.vu),cu:num(it.cu),...(it.passa?{passa:true}:{})})),horas:num(v_('v_horas')),nota:v_('v_nota'),tipo:v_('v_tipo'),obs:v_('v_obs'),parceiroId:v_('v_pc'),comissao:v_('v_pc')?num(v_('v_com')):0,
       ...(v.propostaId?{propostaId:v.propostaId}:{}),...(v.pedidoId?{pedidoId:v.pedidoId}:{}),ts:v.ts||Date.now()};
     if(!d.cliente){toast('Informe o cliente.');return}
     const zero=d.itens.findIndex(it=>!it.passa&&num(it.q)>0&&num(it.vu)===0);if(zero>=0&&d.status!=='Perdido'){toast('O item '+(zero+1)+' está sem valor. Preencha o valor unitário antes de salvar.');return}
@@ -995,7 +1004,7 @@ const vendaToPdStatus=s=>({'Orçamento enviado':'Orçado','Em produção':'Em pr
 /* =========================================================
    HISTÓRICO (quem fez o quê, quando, e como estava antes)
    ========================================================= */
-const ONDE={pedidos:'Pedidos',propostas:'Propostas',vendas:'Vendas',produtos:'Produtos',estoque:'Estoque',movimentos:'Movimentos de estoque',portfolio:'Portfólio',investimentos:'Investimento',testes:'Testes',config:'Parâmetros e configurações',drive:'Fotos no Drive'};
+const ONDE={pedidos:'Pedidos',propostas:'Propostas',vendas:'Vendas',parceiros:'Parceiros',comissoes:'Pagamentos de comissão',consignados:'Consignação',produtos:'Produtos',estoque:'Estoque',movimentos:'Movimentos de estoque',portfolio:'Portfólio',investimentos:'Investimento',testes:'Testes',config:'Parâmetros e configurações',drive:'Fotos no Drive'};
 let H=[],hGrupo='Todos',hOnde='Todos',hBusca='',hCarregado=0;
 async function vHistorico(){
   const draw=()=>{const nrm=t=>String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(),bq=nrm(hBusca);
@@ -1047,6 +1056,145 @@ function invForm(x){
 /* =========================================================
    TESTES
    ========================================================= */
+/* =========================================================
+   PARCEIROS · COMISSÕES · CONSIGNAÇÃO
+   ========================================================= */
+const TIPO_PC=['Vendedor(a) comissionado(a)','Ponto de revenda','Revendedor (compra para revender)'];
+const MOD_PC=['Venda direta','Consignado','Consignado e venda direta'];
+const FORMA_COM=['Pix','Dinheiro','Descontado no acerto','Outro'];
+const pcNome=id=>(S.parceiros.find(p=>p.id===id)||{}).nome||(id?'Parceiro excluído':'—');
+const itNome=i=>i.code?((S.produtos.find(p=>p.code===i.code)||{}).nome||i.code):(i.d||'Item');
+function consSaldo(pid){
+  const m={};S.consignados.filter(c=>c.parceiroId===pid).slice().sort((a,b)=>String(a.data).localeCompare(String(b.data))).forEach(c=>{
+    const k=c.code||('d:'+c.d);const o=m[k]||(m[k]={code:c.code||'',d:c.d||'',q:0,vu:0});
+    if(c.tipo==='Entregue'){o.q+=num(c.qtd);if(num(c.vu))o.vu=num(c.vu)}else o.q-=num(c.qtd)});
+  return Object.values(m).filter(x=>x.q>1e-9);
+}
+function pcResumo(p){
+  const fe=S.vendas.filter(v=>v.parceiroId===p.id&&fechada(v));
+  const vendido=fe.reduce((a,v)=>a+vendaCalc(v).total,0),gerada=fe.reduce((a,v)=>a+num(v.comissao),0);
+  const paga=S.comissoes.filter(c=>c.parceiroId===p.id).reduce((a,c)=>a+num(c.valor),0);
+  const cons=consSaldo(p.id);
+  return {n:fe.length,vendido,gerada,paga,apagar:gerada-paga,cons,consQ:cons.reduce((a,x)=>a+x.q,0),consV:cons.reduce((a,x)=>a+x.q*x.vu,0)};
+}
+const saldoTxt=r=>r.apagar>0.004?`<b style="color:var(--warn)">${brl(r.apagar)}</b>`:r.apagar<-0.004?`<span class="chip info">pago a mais ${brl(-r.apagar)}</span>`:'<span class="chip good">em dia</span>';
+const rowsPc=()=>S.parceiros.map(p=>{const r=pcResumo(p);return {'Nome':p.nome,'Tipo':p.tipo||'','Modalidade':p.mod||'','Comissão (%)':num(p.pct),'Contato':p.contato||'','Local':p.local||'','Ativo':p.ativo||'Sim','Vendas fechadas':r.n,'Vendido (R$)':r2(r.vendido),'Comissão gerada (R$)':r2(r.gerada),'Comissão paga (R$)':r2(r.paga),'A pagar (R$)':r2(r.apagar),'Peças em consignação':r.consQ,'Valor em consignação (R$)':r2(r.consV),'Observação':p.obs||''}});
+const rowsCom=()=>S.comissoes.slice().sort((a,b)=>String(a.data).localeCompare(String(b.data))).map(c=>({'Data':fmtDate(c.data),'Parceiro':pcNome(c.parceiroId),'Valor (R$)':r2(c.valor),'Forma':c.forma||'','Referente a':c.ref||'','Observação':c.obs||''}));
+const rowsCons=()=>S.consignados.slice().sort((a,b)=>String(a.data).localeCompare(String(b.data))).map(c=>({'Data':fmtDate(c.data),'Parceiro':pcNome(c.parceiroId),'Movimento':c.tipo,'Item':itNome(c),'Qtd':num(c.qtd),'Preço de venda (R$)':r2(c.vu),'Observação':c.obs||''}));
+function vParceiros(){
+  const ps=S.parceiros.slice().sort((a,b)=>(a.ativo==='Não')-(b.ativo==='Não')||String(a.nome).localeCompare(b.nome));
+  const rs=ps.map(p=>[p,pcResumo(p)]);
+  const apagar=rs.reduce((a,x)=>a+Math.max(0,x[1].apagar),0),paga=S.comissoes.reduce((a,c)=>a+num(c.valor),0),gerada=rs.reduce((a,x)=>a+x[1].gerada,0);
+  const cq=rs.reduce((a,x)=>a+x[1].consQ,0),cv=rs.reduce((a,x)=>a+x[1].consV,0);
+  const coms=S.comissoes.slice().sort((a,b)=>String(b.data).localeCompare(String(a.data))||(b.ts||0)-(a.ts||0));
+  const cons=S.consignados.slice().sort((a,b)=>String(b.data).localeCompare(String(a.data))||(b.ts||0)-(a.ts||0));
+  const semPc=S.vendas.filter(v=>fechada(v)&&!v.parceiroId&&v.canal==='Revenda / parceiro').length;
+  $('#main').innerHTML=offBanner()+head('Parceiros e comissões','Quem vende para a 3D Ostras: vendedores comissionados, pontos de revenda com material consignado e revendedores. A comissão de cada venda entra como custo; aqui você acompanha o que já foi pago e o que falta pagar.','<button class="btn" id="pcXls">Exportar Excel</button><button class="btn" id="pcCons">Deixar material</button><button class="btn" id="pcAcerto">Acerto de consignado</button><button class="btn" id="pcPay">Pagar comissão</button><button class="btn pri" id="pcNew">+ Parceiro</button>')+
+  `<div class="kpis"><div class="kpi ${apagar>0.004?'hl':''}"><span class="l">Comissão a pagar</span><span class="v">${brl(apagar)}</span><span class="h">Gerada nas vendas fechadas menos o que já foi pago.</span></div>
+   <div class="kpi"><span class="l">Comissão paga</span><span class="v">${brl(paga)}</span><span class="h">De ${brl(gerada)} gerados.</span></div>
+   <div class="kpi"><span class="l">Material em consignação</span><span class="v">${nf(cq,0)} ${cq===1?'peça':'peças'}</span><span class="h">${brl(cv)} a preço de venda.</span></div>
+   <div class="kpi"><span class="l">Parceiros ativos</span><span class="v">${ps.filter(p=>p.ativo!=='Não').length}</span>${semPc?`<span class="h" style="color:var(--warn)">${semPc} venda(s) "Revenda / parceiro" sem parceiro escolhido.</span>`:''}</div></div>
+  <div class="sec"><h2>Parceiros</h2>${ps.length?`<div class="tw"><table class="t"><thead><tr><th>Parceiro</th><th>Modalidade</th><th class="r">Comissão</th><th class="r">Vendas</th><th class="r">Vendido</th><th class="r">Comissão gerada</th><th class="r">Paga</th><th class="r">A pagar</th><th class="r">Em consignação</th></tr></thead><tbody>
+   ${rs.map(([p,r])=>`<tr class="click" data-pc="${p.id}"><td><b>${esc(p.nome)}</b>${p.ativo==='Não'?' <span class="chip">inativo</span>':''}<small>${esc([p.tipo,p.local].filter(Boolean).join(' · '))}</small></td><td>${esc(p.mod||'')}</td><td class="r">${num(p.pct)?nf(num(p.pct),1)+'%':'—'}</td><td class="r">${r.n}</td><td class="r">${brl(r.vendido)}</td><td class="r">${brl(r.gerada)}</td><td class="r">${brl(r.paga)}</td><td class="r">${saldoTxt(r)}</td><td class="r">${r.consQ?nf(r.consQ,0)+' pç<small>'+brl(r.consV)+'</small>':'—'}</td></tr>`).join('')}
+  </tbody></table></div>`:'<div class="tw"><p class="empty">Nenhum parceiro. Cadastre quem vende por vocês (com o % de comissão) e os pontos onde deixam material.</p></div>'}</div>
+  <div class="sec"><h2>Pagamentos de comissão</h2>${coms.length?`<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Parceiro</th><th>Referente a</th><th>Forma</th><th class="r">Valor</th></tr></thead><tbody>
+   ${coms.map(c=>`<tr class="click" data-com="${c.id}"><td class="num">${fmtDate(c.data)}</td><td><b>${esc(pcNome(c.parceiroId))}</b></td><td>${esc(c.ref||'')}${c.obs?`<small>${esc(c.obs)}</small>`:''}</td><td>${esc(c.forma||'')}</td><td class="r">${brl(c.valor)}</td></tr>`).join('')}
+  </tbody><tfoot><tr><td colspan="4">${coms.length} pagamento(s)</td><td class="r">${brl(paga)}</td></tr></tfoot></table></div>`:'<div class="tw"><p class="empty">Nenhum pagamento de comissão registrado.</p></div>'}</div>
+  <div class="sec"><h2>Consignação · movimentos</h2>${cons.length?`<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Parceiro</th><th>Movimento</th><th>Item</th><th class="r">Qtd</th><th class="r">Preço de venda</th></tr></thead><tbody>
+   ${cons.map(c=>`<tr class="click" data-cons="${c.id}"><td class="num">${fmtDate(c.data)}</td><td>${esc(pcNome(c.parceiroId))}</td><td><span class="chip ${{Entregue:'info',Vendido:'good',Devolvido:''}[c.tipo]||''}">${esc(c.tipo==='Entregue'?'Deixado':c.tipo)}</span></td><td>${esc(itNome(c))}${c.obs?`<small>${esc(c.obs)}</small>`:''}</td><td class="r">${nf(num(c.qtd),0)}</td><td class="r">${num(c.vu)?brl(c.vu):'—'}</td></tr>`).join('')}
+  </tbody></table></div>`:'<div class="tw"><p class="empty">Nenhum material deixado em consignação. Use "Deixar material" quando entregar peças a um ponto de revenda e "Acerto de consignado" quando for conferir o que vendeu.</p></div>'}</div>`;
+  $('#pcXls').onclick=()=>xlsx([{name:'Parceiros',rows:rowsPc()},{name:'Comissões pagas',rows:rowsCom()},{name:'Consignação',rows:rowsCons()}],'Parceiros e comissões 3D Ostras '+todayISO()+'.xlsx');
+  $('#pcNew').onclick=()=>pcForm({tipo:TIPO_PC[0],mod:MOD_PC[0],pct:25,ativo:'Sim'});
+  $('#pcPay').onclick=()=>comForm({data:todayISO(),forma:'Pix'});
+  $('#pcCons').onclick=()=>consForm();
+  $('#pcAcerto').onclick=()=>acertoForm();
+  $$('#main tr[data-pc]').forEach(tr=>tr.onclick=()=>pcForm(S.parceiros.find(x=>x.id===tr.dataset.pc)));
+  $$('#main tr[data-com]').forEach(tr=>tr.onclick=()=>comForm(S.comissoes.find(x=>x.id===tr.dataset.com)));
+  $$('#main tr[data-cons]').forEach(tr=>tr.onclick=()=>consView(S.consignados.find(x=>x.id===tr.dataset.cons)));
+}
+const pcOpts=(filtro)=>S.parceiros.filter(p=>p.ativo!=='Não'&&(!filtro||filtro(p))).sort((a,b)=>String(a.nome).localeCompare(b.nome)).map(p=>[p.id,p.nome]);
+function pcForm(p){
+  const r=p.id?pcResumo(p):null;
+  const vs=p.id?S.vendas.filter(v=>v.parceiroId===p.id&&v.status!=='Perdido').sort((a,b)=>String(b.data).localeCompare(String(a.data))):[];
+  modal(p.id?p.nome:'Novo parceiro',`<div class="grid">${fld('pc_nome','Nome',p.nome||'',{full:true,ph:'Pessoa ou estabelecimento'})}
+    ${fld('pc_tipo','Tipo',p.tipo,{sel:TIPO_PC})}${fld('pc_mod','Modalidade',p.mod,{sel:MOD_PC})}
+    ${fld('pc_pct','Comissão padrão',p.pct??'',{dec:1,suf:'%',hint:'Aplicada automaticamente nas vendas deste parceiro. Revendedor que compra para revender: deixe 0.'})}${fld('pc_ativo','Ativo',p.ativo||'Sim',{sel:['Sim','Não']})}
+    ${fld('pc_contato','Contato',p.contato||'',{ph:'Telefone ou @'})}${fld('pc_local','Local / onde vende',p.local||'',{ph:'Ex.: Hotel, academia, loja'})}
+    ${fld('pc_pag','Como paga a comissão',p.pag||'',{full:true,ph:'Ex.: Pix (chave), dinheiro, desconta no acerto'})}
+    ${fld('pc_obs','Observação',p.obs||'',{full:true})}</div>
+    ${r?`<div class="card" style="margin-top:14px"><div class="lines"><div><span>Vendas fechadas</span><span>${r.n} · ${brl(r.vendido)}</span></div><div><span>Comissão gerada</span><span>${brl(r.gerada)}</span></div><div><span>Comissão paga</span><span>${brl(r.paga)}</span></div><div class="tot"><span>A pagar</span><span>${brl(r.apagar)}</span></div><div><span>Em consignação</span><span>${r.cons.length?r.cons.map(x=>nf(x.q,0)+'× '+esc(itNome(x))).join(', '):'—'}</span></div></div></div>
+    ${vs.length?`<fieldset style="margin-top:14px"><legend>Vendas</legend><div class="tw"><table class="t"><tbody>${vs.map(v=>`<tr><td class="num">${fmtDate(v.data)}</td><td>${esc(v.cliente||'')}</td><td class="r">${brl(vendaCalc(v).total)}</td><td class="r">${num(v.comissao)?brl(v.comissao):'<span class="chip warn">sem comissão</span>'}</td><td>${chipV(v.status)}</td></tr>`).join('')}</tbody></table></div></fieldset>`:''}`:''}`,
+  `${p.id?'<button class="btn danger" id="pcDel">Excluir</button>':''}<span class="sp"></span><button class="btn" data-close>Cancelar</button><button class="btn pri" id="pcSave">Salvar</button>`);
+  $('#pcSave').onclick=async()=>{const d={nome:v_('pc_nome').trim(),tipo:v_('pc_tipo'),mod:v_('pc_mod'),pct:num(v_('pc_pct')),ativo:v_('pc_ativo'),contato:v_('pc_contato').trim(),local:v_('pc_local').trim(),pag:v_('pc_pag').trim(),obs:v_('pc_obs'),ts:p.ts||Date.now()};
+    if(!d.nome){toast('Informe o nome.');return}if(await put('parceiros',p.id||newId('pc'),d)){closeModal();toast('Parceiro salvo')}};
+  if(p.id)confirmBtn($('#pcDel'),async()=>{if(S.vendas.some(v=>v.parceiroId===p.id)||S.comissoes.some(c=>c.parceiroId===p.id)||S.consignados.some(c=>c.parceiroId===p.id)){toast('Este parceiro tem vendas, pagamentos ou consignação. Marque como inativo em vez de excluir.');return}if(!await del('parceiros',p.id))return;closeModal();toast('Parceiro excluído')});
+}
+function comForm(c){
+  const opts=pcOpts();if(!opts.length&&!c.id){toast('Cadastre o parceiro primeiro.');return}
+  const allOpts=c.parceiroId&&!opts.some(o=>o[0]===c.parceiroId)?[[c.parceiroId,pcNome(c.parceiroId)],...opts]:opts;
+  modal(c.id?'Pagamento de comissão':'Pagar comissão',`<div class="grid">${fld('cm_pc','Parceiro',c.parceiroId||(allOpts[0]||[''])[0],{sel:allOpts})}${fld('cm_data','Data',c.data,{type:'date'})}
+    ${fld('cm_val','Valor pago',c.valor?n2(c.valor):'',{dec:1,suf:'R$'})}${fld('cm_forma','Forma',c.forma,{sel:FORMA_COM})}
+    ${fld('cm_ref','Referente a',c.ref||'',{full:true,ph:'Ex.: vendas de 21/11 (Katia e Renato S.)'})}${fld('cm_obs','Observação',c.obs||'',{full:true})}</div><div class="card" id="cmPrev" style="margin-top:14px"></div>`,
+  `${c.id?'<button class="btn danger" id="cmDel">Excluir</button>':''}<span class="sp"></span><button class="btn" data-close>Cancelar</button><button class="btn pri" id="cmSave">Salvar</button>`);
+  const prev=()=>{const p=S.parceiros.find(x=>x.id===v_('cm_pc'));if(!p){$('#cmPrev').innerHTML='';return}const r=pcResumo(p),aqui=c.id&&c.parceiroId===p.id?num(c.valor):0;
+    $('#cmPrev').innerHTML=`<div class="lines"><div><span>Comissão gerada</span><span>${brl(r.gerada)}</span></div><div><span>Já paga${aqui?' (sem este)':''}</span><span>${brl(r.paga-aqui)}</span></div><div class="tot"><span>A pagar antes deste</span><span>${brl(r.apagar+aqui)}</span></div></div>${p.pag?`<p class="hint" style="margin:8px 0 0">Como pagar: ${esc(p.pag)}</p>`:''}`;
+    if(!c.id&&!v_('cm_val')&&r.apagar>0)$('#cm_val').value=n2(r.apagar)};
+  $('#cm_pc').onchange=()=>{if(!c.id)$('#cm_val').value='';prev()};prev();
+  $('#cmSave').onclick=async()=>{const d={parceiroId:v_('cm_pc'),data:v_('cm_data'),valor:num(v_('cm_val')),forma:v_('cm_forma'),ref:v_('cm_ref').trim(),obs:v_('cm_obs'),ts:c.ts||Date.now()};
+    if(!d.parceiroId||!d.valor){toast('Escolha o parceiro e informe o valor.');return}if(await put('comissoes',c.id||newId('cm'),d)){closeModal();toast('Pagamento registrado')}};
+  if(c.id)confirmBtn($('#cmDel'),async()=>{if(!await del('comissoes',c.id))return;closeModal();toast('Pagamento excluído')});
+}
+function consForm(){
+  const opts=pcOpts(p=>p.mod!=='Venda direta');if(!opts.length){toast('Cadastre um parceiro com modalidade Consignado.');return}
+  const prods=[['','Avulso (descrever)'],...S.produtos.filter(p=>p.status!=='Morto').sort((a,b)=>String(a.code).localeCompare(b.code)).map(p=>[p.code,p.code+' · '+p.nome])];
+  const linhas=[{code:'',d:'',q:1,vu:0}];
+  const rowsH=()=>linhas.map((l,i)=>`<div class="it" data-i="${i}"><div class="f"><label>Produto</label>${sel('cs_code_'+i,prods,l.code,'data-k="code"')}</div><div class="f"><label>Descrição</label><input data-k="d" value="${esc(l.d)}" placeholder="${l.code?'(nome do produto)':'Ex.: Chaveiro dinossauro'}"></div><div class="f"><label>Qtd</label><input data-k="q" inputmode="decimal" value="${esc(nf(l.q,0))}"></div><div class="f"><label>Preço de venda</label><input data-k="vu" inputmode="decimal" value="${esc(n2(l.vu))}"></div><button class="del x" data-rm="${i}" aria-label="Remover">×</button></div>`).join('');
+  modal('Deixar material em consignação',`<div class="grid">${fld('cs_pc','Parceiro',opts[0][0],{sel:opts})}${fld('cs_data','Data',todayISO(),{type:'date'})}</div>
+   <fieldset style="margin-top:14px"><legend>Peças deixadas</legend><div class="items-ed cs" id="csItems">${rowsH()}</div><button class="btn sm" id="csAdd" style="margin-top:8px">+ Item</button></fieldset>
+   <div class="grid">${fld('cs_obs','Observação',' ',{full:true})}</div>`,
+  `<span class="sp"></span><button class="btn" data-close>Cancelar</button><button class="btn pri" id="csSave">Registrar</button>`);
+  $('#cs_obs').value='';
+  const box=$('#csItems');
+  box.addEventListener('input',e=>{const r=e.target.closest('.it');if(!r)return;const l=linhas[+r.dataset.i],k=e.target.dataset.k;if(k==='d')l.d=e.target.value;else if(k==='q'||k==='vu')l[k]=num(e.target.value)});
+  box.addEventListener('change',e=>{const r=e.target.closest('.it');if(!r||e.target.dataset.k!=='code')return;const l=linhas[+r.dataset.i];l.code=e.target.value;const p=S.produtos.find(x=>x.code===l.code);if(p){l.d='';if(!num(l.vu))l.vu=num(p.preco)||+prodCost(p).preco.toFixed(2)}box.innerHTML=rowsH()});
+  box.addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(b&&linhas.length>1){linhas.splice(+b.dataset.rm,1);box.innerHTML=rowsH()}});
+  $('#csAdd').onclick=()=>{linhas.push({code:'',d:'',q:1,vu:0});box.innerHTML=rowsH()};
+  $('#csSave').onclick=async()=>{const ok=linhas.filter(l=>num(l.q)>0&&(l.code||l.d.trim()));if(!ok.length){toast('Informe ao menos uma peça.');return}
+    const pid=v_('cs_pc'),data=v_('cs_data'),obs=v_('cs_obs');
+    for(const l of ok)if(!await put('consignados',newId('cs'),{parceiroId:pid,data,tipo:'Entregue',code:l.code,d:l.code?'':l.d.trim(),qtd:num(l.q),vu:num(l.vu),obs,ts:Date.now()}))return;
+    closeModal();toast(nf(ok.reduce((a,l)=>a+num(l.q),0),0)+' peça(s) deixadas com '+pcNome(pid))};
+}
+function acertoForm(pid0){
+  const opts=pcOpts(p=>consSaldo(p.id).length>0);if(!opts.length){toast('Nenhum parceiro com material em consignação.');return}
+  modal('Acerto de consignado',`<div class="grid">${fld('ac_pc','Parceiro',pid0||opts[0][0],{sel:opts})}${fld('ac_data','Data do acerto',todayISO(),{type:'date'})}</div>
+   <fieldset style="margin-top:14px"><legend>O que vendeu e o que voltou</legend><div id="acItems"></div></fieldset>
+   <div class="grid">${fld('ac_status','Status da venda',STATUS_V.includes('Pago')?'Pago':STATUS_V[0],{sel:['Pago','Entregue']})}${fld('ac_com','Comissão',' ',{dec:1,suf:'R$'})}
+   <div class="f full"><label class="check" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ac_desc"> O parceiro já descontou a comissão no acerto (registra o pagamento junto)</label></div>
+   ${fld('ac_obs','Observação',' ',{full:true})}</div><div class="card" id="acPrev" style="margin-top:14px"></div>`,
+  `<span class="sp"></span><button class="btn" data-close>Cancelar</button><button class="btn pri" id="acSave">Registrar acerto</button>`);
+  $('#ac_obs').value='';$('#ac_com').value='';let comAuto=true,its=[];
+  const load=()=>{its=consSaldo(v_('ac_pc')).map(x=>({...x,vend:0,dev:0}));$('#acItems').innerHTML=`<div class="tw"><table class="t"><thead><tr><th>Item</th><th class="r">Com o parceiro</th><th class="r">Preço</th><th class="r">Vendeu</th><th class="r">Devolveu</th></tr></thead><tbody>${its.map((x,i)=>`<tr data-i="${i}"><td>${esc(itNome(x))}</td><td class="r">${nf(x.q,0)}</td><td class="r">${brl(x.vu)}</td><td class="r"><input data-k="vend" inputmode="decimal" style="width:70px;text-align:right" value="0"></td><td class="r"><input data-k="dev" inputmode="decimal" style="width:70px;text-align:right" value="0"></td></tr>`).join('')}</tbody></table></div><p class="hint" style="margin:6px 0 0">O que não for marcado como vendido nem devolvido continua com o parceiro.</p>`;prev()};
+  const prev=()=>{const p=S.parceiros.find(x=>x.id===v_('ac_pc'))||{};const tot=its.reduce((a,x)=>a+x.vend*x.vu,0);if(comAuto)$('#ac_com').value=tot&&num(p.pct)?n2(tot*num(p.pct)/100):'';
+    const com=num(v_('ac_com'));$('#acPrev').innerHTML=`<div class="lines"><div><span>Peças vendidas</span><span>${nf(its.reduce((a,x)=>a+x.vend,0),0)}</span></div><div><span>Total vendido</span><span>${brl(tot)}</span></div><div><span>Comissão${num(p.pct)?' ('+nf(num(p.pct),1)+'%)':''}</span><span>${brl(com)}</span></div><div class="tot"><span>${$('#ac_desc').checked?'Parceiro repassa':'A receber do parceiro'}</span><span>${brl($('#ac_desc').checked?tot-com:tot)}</span></div></div>`};
+  $('#ac_pc').onchange=()=>{comAuto=true;load()};
+  $('#acItems').addEventListener('input',e=>{const tr=e.target.closest('tr[data-i]');if(!tr)return;const x=its[+tr.dataset.i];x[e.target.dataset.k]=Math.max(0,num(e.target.value));prev()});
+  $('#ac_com').addEventListener('input',()=>{comAuto=false;prev()});$('#ac_desc').onchange=prev;load();
+  $('#acSave').onclick=async()=>{
+    const bad=its.find(x=>x.vend+x.dev>x.q+1e-9);if(bad){toast('Vendido + devolvido maior que o que está com o parceiro em: '+itNome(bad));return}
+    const vend=its.filter(x=>x.vend>0),dev=its.filter(x=>x.dev>0);if(!vend.length&&!dev.length){toast('Informe o que vendeu ou devolveu.');return}
+    const pid=v_('ac_pc'),data=v_('ac_data'),obs=v_('ac_obs'),com=num(v_('ac_com'));let vid='';
+    if(vend.length){vid=newId('v');const itens=vend.map(x=>{const p=x.code&&S.produtos.find(y=>y.code===x.code);return {code:x.code,d:x.code?'':x.d,q:x.vend,vu:x.vu,cu:p?+prodCost(p).unit.toFixed(2):0}});
+      if(!await put('vendas',vid,{data,status:v_('ac_status'),cliente:'Acerto de consignado · '+pcNome(pid),canal:'Revenda / parceiro',cidade:'',pf:'PF',itens,horas:0,nota:'Não',tipo:'Comércio',obs:'Gerada pelo acerto de consignado.'+(obs?' '+obs:''),parceiroId:pid,comissao:com,ts:Date.now()}))return;
+      for(const x of vend)await put('consignados',newId('cs'),{parceiroId:pid,data,tipo:'Vendido',code:x.code,d:x.code?'':x.d,qtd:x.vend,vu:x.vu,vendaId:vid,obs,ts:Date.now()});
+      if($('#ac_desc').checked&&com)await put('comissoes',newId('cm'),{parceiroId:pid,data,valor:com,forma:'Descontado no acerto',ref:'Acerto de consignado de '+fmtDate(data),vendaId:vid,obs:'',ts:Date.now()})}
+    for(const x of dev)await put('consignados',newId('cs'),{parceiroId:pid,data,tipo:'Devolvido',code:x.code,d:x.code?'':x.d,qtd:x.dev,vu:x.vu,obs,ts:Date.now()});
+    closeModal();toast('Acerto registrado'+(vid?' e venda lançada':''))};
+}
+function consView(c){
+  modal('Movimento de consignação',`<div class="lines"><div><span>Parceiro</span><span>${esc(pcNome(c.parceiroId))}</span></div><div><span>Data</span><span>${fmtDate(c.data)}</span></div><div><span>Movimento</span><span>${esc(c.tipo==='Entregue'?'Deixado':c.tipo)}</span></div><div><span>Item</span><span>${esc(itNome(c))}</span></div><div><span>Quantidade</span><span>${nf(num(c.qtd),0)}</span></div><div><span>Preço de venda</span><span>${brl(c.vu)}</span></div>${c.vendaId?'<div><span>Venda gerada</span><span>Sim (aba Vendas)</span></div>':''}${c.obs?`<div><span>Observação</span><span>${esc(c.obs)}</span></div>`:''}</div>`,
+  `<button class="btn danger" id="csDel">Excluir movimento</button><span class="sp"></span><button class="btn" data-close>Fechar</button>`);
+  confirmBtn($('#csDel'),async()=>{if(!await del('consignados',c.id))return;closeModal();toast('Movimento excluído'+(c.vendaId?'. A venda gerada continua em Vendas.':''))});
+}
 function vTestes(){
   const xs=S.testes.slice().sort((a,b)=>String(b.data).localeCompare(String(a.data)));
   const pl=xs.reduce((a,x)=>a+num(x.pecas),0), boas=xs.reduce((a,x)=>a+num(x.boas),0);
@@ -1514,6 +1662,7 @@ function excelCompleto(){
   const vs=S.vendas.slice().sort((a,b)=>String(a.data).localeCompare(String(b.data)));
   xlsx([{name:'Vendas',rows:rowsVendas(vs)},{name:'Itens vendidos',rows:rowsItens(vs)},{name:'Produtos',rows:rowsProdutos()},{name:'Propostas',rows:rowsProps()},
     {name:'Investimento',rows:rowsInv()},{name:'Testes',rows:rowsTestes()},
+    {name:'Parceiros',rows:rowsPc()},{name:'Comissões pagas',rows:rowsCom()},{name:'Consignação',rows:rowsCons()},
     {name:'Receitas MEI '+S.P.ano,rows:meiRows(String(S.P.ano)).map(r=>({'Mês':r.m,'Comércio com nota (R$)':r2(r.cc),'Comércio sem nota (R$)':r2(r.cs),'Serviço com nota (R$)':r2(r.sc),'Serviço sem nota (R$)':r2(r.ss),'Total (R$)':r2(r.t),'Acumulado (R$)':r2(r.acc)}))},
     {name:'Estoque',rows:rowsEstoque()},{name:'Movimentos de estoque',rows:rowsMov()},{name:'Portfólio',rows:rowsPort()},
     {name:'Parâmetros',rows:rowsParams()}],'Central 3D Ostras - dados completos '+todayISO()+'.xlsx');

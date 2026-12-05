@@ -22,7 +22,7 @@ const ACESSOS = {
 };
 const GRUPO_LEGADO = 'HR';
 
-const ABAS = ['produtos', 'vendas', 'investimentos', 'testes', 'propostas', 'estoque', 'movimentos', 'portfolio', 'pedidos', 'config'];
+const ABAS = ['produtos', 'vendas', 'investimentos', 'testes', 'propostas', 'estoque', 'movimentos', 'portfolio', 'pedidos', 'config', 'parceiros', 'comissoes', 'consignados'];
 const NOME_PLANILHA = 'Central 3D Ostras — dados';
 const NOME_PASTA = 'Central 3D Ostras — fotos do portfólio';
 const NOME_PASTA_PEDIDOS = 'Central 3D Ostras — fotos de pedidos (privada)';
