@@ -233,6 +233,12 @@ table.items{width:100%;border-collapse:collapse;font-variant-numeric:tabular-num
 .addrow{margin-top:8px;display:flex;gap:6px}
 .addrow button{border:1px dashed #b9c4cf;background:transparent;color:#16304d;font:600 12.5px var(--f-body);padding:7px 12px;border-radius:4px;cursor:pointer}
 .addrow button:hover{border-color:#f07a1a;color:#c95a0c}
+.pimgs{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pimgs.c1{grid-template-columns:1fr}
+.pimgs figure{margin:0;border:1px solid #d8dee5;border-radius:6px;padding:8px;background:#fff;position:relative;break-inside:avoid}
+.pimgs img{display:block;width:100%;max-height:330px;object-fit:contain}
+.pimgs figcaption{margin-top:6px;font:600 12px var(--f-body);color:#16304d;text-align:center}
+.pimgs .rmimg{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;border:1px solid #d8dee5;background:#fff;color:#b3261e;cursor:pointer;font-size:15px;line-height:1}
 .sumrow{display:grid;grid-template-columns:1fr 250px;gap:16px;align-items:start}
 .totals{border:1px solid #d8dee5;border-radius:4px;overflow:hidden;font-variant-numeric:tabular-nums;background:#fff}
 .totals div{display:flex;justify-content:space-between;gap:10px;padding:7px 12px;border-bottom:1px solid #d8dee5}
@@ -596,8 +602,16 @@ const SEED=[
 /* ---------- Arquivos: download, PDF, Excel ---------- */
 function saveFile(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
 const safeName=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/º/g,'o').replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,' ').trim();
+const imgCache={};
+async function inlineImgs(sh){
+  const ims=[...sh.querySelectorAll('img[data-fid]')];
+  await Promise.all(ims.map(async im=>{const id=im.dataset.fid;
+    try{if(!imgCache[id]){const j=await api({action:'foto',id});imgCache[id]='data:'+j.file.mime+';base64,'+j.file.data}
+      if(im.src!==imgCache[id]){im.onerror=null;await new Promise(r=>{im.onload=r;im.onerror=r;im.src=imgCache[id]})}}catch(e){console.warn('imagem',id,e)}}));
+}
 async function pdfFrom(sh,z){
   if(!window.html2canvas||!window.jspdf)throw new Error('lib');
+  await inlineImgs(sh);
   const tf=sh.style.transform;document.body.classList.add('exporting');sh.style.transform='';if(z)z.style.height='';
   try{
     const canvas=await html2canvas(sh,{scale:2,backgroundColor:'#ffffff',useCORS:true,windowWidth:1100,width:794});
@@ -1490,6 +1504,7 @@ function vPropostas(){
   confirmBtn($('#prDel'),async()=>{const x=cur;if(x.id){if(!await del('propostas',x.id)){vPropostas();return}
     const v=x.vendaId&&S.vendas.find(y=>y.id===x.vendaId);if(v&&v.status==='Orçamento enviado')await patchRec('vendas',v.id,{status:'Perdido',obs:(v.obs?v.obs+' · ':'')+'Proposta '+x.num+' excluída'});
     const pd=S.pedidos.find(y=>y.propostaId===x.id);if(pd)await patchRec('pedidos',pd.id,{propostaId:'',vendaId:'',...(pd.status==='Orçado'?{status:'Anotado'}:{})})}
+    if((x.imgs||[]).length)trashImgs(x.imgs.map(g=>g.id),x);
     cur=null;toast('Proposta excluída'+(x.vendaId?'. A venda ligada a ela ficou como Perdido.':''));vPropostas()});
 }
 window.addEventListener('resize',()=>fitAll());
@@ -1527,15 +1542,20 @@ function sheetRender(){
    <div><h3 class="st">Itens do orçamento</h3>
     <table class="items"><thead><tr><th>#</th><th>Descrição</th><th class="c">Qtd.</th><th class="c">Un.</th><th class="r">Valor unit.</th><th class="r">Total</th><th class="noexp"></th></tr></thead><tbody id="rows"></tbody></table>
     <div class="addrow noexp"><button id="addRow">+ Item em branco</button><button id="addCat">+ Do catálogo</button></div></div>
+   <div id="pImgSec"><h3 class="st">Imagens de referência</h3><div class="pimgs" id="pimgs"></div>
+    <div class="addrow noexp"><button id="addImg">+ Adicionar imagens</button><button id="imgCols"></button></div>
+    <input type="file" id="pImgFile" accept="image/*" multiple hidden></div>
    <div class="sumrow"><div><h3 class="st">Condições comerciais</h3><div class="box cond">${p.cond.map((c,i)=>`<div><div class="k">${CE('cond.'+i+'.0',c[0])}</div><div class="v">${CE('cond.'+i+'.1',c[1],'—')}</div></div>`).join('')}</div></div>
     <div><h3 class="st">Resumo</h3><div class="totals"><div><span>Subtotal</span><span id="sub"></span></div><div><span>Desconto</span>${CE('desc',p.desc,'0%','span','num')}</div><div><span>Frete</span>${CE('frete',p.frete,'0,00','span','num')}</div><div class="grand"><span>Total</span><span id="grand"></span></div></div><p class="ext" id="ext"></p></div></div>
    <div><h3 class="st">Observações</h3>${CE('obs',p.obs,'Observações','div','notes')}</div>
    <div class="sign"><div><b>${esc(E.nome)}</b>Responsável comercial</div><div><b>De acordo do cliente</b>Nome, assinatura e data</div></div>
   </div>
   <footer class="ft"><div>${esc(E.rodapeE)}</div><div class="r">${esc(E.rodapeD)}</div></footer>`;
-  rowsRender();calcSheet();fitSheet();
+  rowsRender();imgsRender();calcSheet();fitSheet();
+  $('#pImgFile').onchange=pImgUpload;
   sh.oninput=e=>{const el=e.target.closest('[contenteditable]');if(!el)return;const k=el.dataset.k,t=el.textContent;
     if(k){const ks=k.split('.');let o=cur;for(let i=0;i<ks.length-1;i++)o=o[ks[i]];o[ks[ks.length-1]]=t}
+    else if(el.dataset.gi!=null){cur.imgs[+el.dataset.gi].leg=t}
     else{const tr=el.closest('tr');const it=cur.itens[+tr.dataset.i];it[el.dataset.f]=t}
     calcSheet();queueSave()};
   sh.onfocusout=(e=>{const el=e.target;if(!el.isContentEditable)return;
@@ -1545,10 +1565,27 @@ function sheetRender(){
   sh.onpaste=e=>{if(!e.target.closest('[contenteditable]'))return;e.preventDefault();document.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain'))};
   sh.onclick=e=>{const b=e.target.closest('.del');if(b){cur.itens.splice(+b.closest('tr').dataset.i,1);rowsRender();calcSheet();queueSave()}
     if(e.target.id==='addRow'){cur.itens.push({t:'',d:'',q:'1',u:'un',vu:'0,00'});rowsRender();calcSheet();queueSave();$$('#rows tr').pop().querySelector('b').focus()}
-    if(e.target.id==='addCat')catalogPick()};
+    if(e.target.id==='addCat')catalogPick();
+    if(e.target.id==='addImg'){if(!API_URL){toast('Imagens só funcionam com a planilha conectada.');return}$('#pImgFile').click()}
+    if(e.target.id==='imgCols'){cur.imgCols=cur.imgCols===1?2:1;imgsRender();fitSheet();queueSave()}
+    const ri=e.target.closest('.rmimg');if(ri){const [x]=cur.imgs.splice(+ri.dataset.gi,1);imgsRender();fitSheet();queueSave();if(x)trashImgs([x.id],cur)}};
   propList();
 }
 function rowsRender(){$('#rows').innerHTML=cur.itens.length?cur.itens.map((it,i)=>`<tr data-i="${i}"><td class="no">${String(i+1).padStart(2,'0')}</td><td class="desc"><b contenteditable="true" data-f="t" data-ph="Produto ou serviço">${esc(it.t)}</b><small contenteditable="true" data-f="d" data-ph="Material, cor, medidas">${esc(it.d)}</small></td><td class="c" contenteditable="true" data-f="q">${esc(it.q)}</td><td class="c" contenteditable="true" data-f="u">${esc(it.u)}</td><td class="r" contenteditable="true" data-f="vu">${esc(it.vu)}</td><td class="r tot"></td><td class="x noexp"><button class="del" aria-label="Remover item">×</button></td></tr>`).join(''):'<tr class="noexp"><td colspan="7" style="color:#5d6b7a;text-align:center;padding:16px">Adicione itens em branco ou do catálogo de produtos.</td></tr>'}
+function imgsRender(){
+  const L=cur.imgs||(cur.imgs=[]),box=$('#pimgs'),sec=$('#pImgSec');if(!box)return;
+  sec.classList.toggle('noexp',!L.length);box.classList.toggle('c1',cur.imgCols===1);
+  box.innerHTML=L.length?L.map((g,i)=>`<figure>${fotoTag(g.id,g.leg||'Imagem '+(i+1),1600).replace('<img ','<img data-fid="'+esc(g.id)+'" ')}<figcaption contenteditable="true" data-gi="${i}" data-ph="Legenda (ex.: Modelo redondo Ø36 mm)">${esc(g.leg||'')}</figcaption><button class="rmimg noexp" data-gi="${i}" aria-label="Remover imagem">×</button></figure>`).join('')
+    :'<p class="noexp" style="color:#5d6b7a;text-align:center;padding:12px;margin:0;border:1px dashed #d8dee5;border-radius:6px">Adicione imagens para ajudar o cliente a visualizar e decidir (modelos, cores, mockups). Sem imagens, esta seção não sai no PDF.</p>';
+  const b=$('#imgCols');if(b){b.hidden=L.length<2;b.textContent=cur.imgCols===1?'Mostrar 2 por linha':'Mostrar 1 por linha (maiores)'}
+}
+async function pImgUpload(ev){const files=[...ev.target.files];ev.target.value='';const p=cur,btn=$('#addImg');
+  for(const [k,f] of files.entries()){if(btn){btn.disabled=true;btn.textContent='Enviando '+(k+1)+' de '+files.length+'…'}
+    try{const data=await resizeImg(f,1600);const j=await api({action:'upload',name:'Proposta '+String(p.num||'').replace(/^Nº\s*/,'')+' - '+f.name.replace(/\.[^.]+$/,'')+'.jpg',mime:'image/jpeg',data});
+      (p.imgs||(p.imgs=[])).push({id:j.file.id,leg:f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ')});if(cur===p){imgsRender();fitSheet()}queueSave()}
+    catch(e){console.warn(e);toast('Não foi possível enviar '+f.name+'.')}}
+  const b=$('#addImg');if(b){b.disabled=false;b.textContent='+ Adicionar imagens'}}
+function trashImgs(ids,skip){ids.forEach(id=>{if(S.propostas.some(x=>x!==skip&&x.id!==(skip&&skip.id)&&(x.imgs||[]).some(g=>g.id===id)))return;api({action:'trash',id}).catch(()=>{})})}
 function calcSheet(){
   $$('#rows tr[data-i]').forEach(tr=>{const it=cur.itens[+tr.dataset.i];tr.querySelector('.tot').textContent=n2(num(it.q)*num(it.vu))});
   const t=propTotal(cur);$('#sub').textContent=brl(t.sub);$('#grand').textContent=brl(t.total);$('#ext').textContent='Valor por extenso: '+extenso(t.total)+'.';
