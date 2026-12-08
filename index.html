@@ -651,7 +651,7 @@ const rowsItens=vs=>vs.flatMap(v=>(v.itens||[]).map(i=>{const p=S.produtos.find(
   'Qtd':num(i.q),'Valor unit. (R$)':r2(i.vu),'Total (R$)':r2(itemTotal(i)),'Custo unit. (R$)':r2(i.cu),'Margem (R$)':r2(itemMargem(i))}}));
 const rowsProdutos=()=>S.produtos.slice().sort((a,b)=>String(a.code).localeCompare(b.code)).map(p=>{const s=prodStats(p);return {'Código':p.code,'Produto':p.nome,'Status':p.status,'Peso (g)':num(p.peso),'Impressão (min)':num(p.tempo),'Pós-proc (min)':num(p.pos),'Insumos extras (R$)':r2(p.extras),
   'Custo c/ refugo (R$)':r2(s.c.unit),'Preço sugerido (R$)':r2(s.c.preco),'Preço praticado (R$)':r2(s.praticado),'Margem (R$)':s.margem!=null?r2(s.margem):'','Margem %':s.mpct!=null?r2(s.mpct*100):'','Margem/hora (R$)':s.mh!=null?r2(s.mh):'',
-  'Unid. vendidas':s.un,'Receita acum. (R$)':r2(s.rec),'Margem acum. (R$)':r2(s.mar),'Veredicto':s.ver[0]}});
+  'Unid. vendidas':s.un,'Receita acum. (R$)':r2(s.rec),'Margem acum. (R$)':r2(s.mar),'Veredicto':s.ver[0],'Arquivos (STL/3MF)':(p.arquivos||[]).map(x=>x.url).join(' ')}});
 const rowsInv=()=>S.investimentos.slice().sort((a,b)=>String(a.data).localeCompare(String(b.data))).map(x=>({'Data':fmtDate(x.data),'Item':x.item,'Categoria':x.cat,'Unidade':x.unid,'Quem pagou':x.pagou,'Valor (R$)':r2(x.valor)}));
 const rowsTestes=()=>S.testes.slice().sort((a,b)=>String(a.data).localeCompare(String(b.data))).map(x=>{const n=num(x.pecas)||0;return {'Data':fmtDate(x.data),'Produto':x.code,'Peça / variação':x.peca||'','Máquina':x.maq||'','Filamento e cor':x.fil||'','Peças na placa':n,'Peso total (g)':num(x.peso),'Tempo total (min)':num(x.tempo),
   'Peso/peça (g)':n?r2(num(x.peso)/n):'','Tempo/peça (min)':n?r2(num(x.tempo)/n):'','Peças boas':num(x.boas),'Falha %':n?r2((1-num(x.boas)/n)*100):'','Resultado':x.res||'','Observação':x.obs||''}});
@@ -696,6 +696,12 @@ function closeModal(){$('#modal').innerHTML=''}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
 function confirmBtn(btn,fn){btn.addEventListener('click',()=>{if(btn.dataset.c){fn()}else{btn.dataset.c=1;btn.textContent='Clique de novo para confirmar'}})}
 const fld=(id,label,val='',o={})=>`<div class="f${o.full?' full':''}"><label for="${id}">${esc(label)}</label>${o.ta?`<textarea id="${id}">${esc(val)}</textarea>`:o.sel?sel(id,o.sel,val):`<div class="suf"><input id="${id}" type="${o.type||'text'}" ${o.dec?'inputmode="decimal"':''} value="${esc(val)}" ${o.ph?`placeholder="${esc(o.ph)}"`:''}>${o.suf?`<span>${esc(o.suf)}</span>`:''}</div>`}${o.hint?`<span class="hint">${esc(o.hint)}</span>`:''}</div>`;
+
+/* Arquivos de impressão (STL / 3MF): lista de links por produto. Uma linha = "nome | link" ou só o link. */
+const arqParse=t=>String(t||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const k=l.lastIndexOf('|');const nome=k>=0?l.slice(0,k).trim():'',url=(k>=0?l.slice(k+1):l).trim();return {nome,url}}).filter(a=>/^https?:\/\//i.test(a.url));
+const arqText=a=>(a||[]).map(x=>x.nome?x.nome+' | '+x.url:x.url).join('\n');
+const arqNome=x=>x.nome||((x.url.match(/\.(stl|3mf|step|stp|obj|zip)(\?|#|$)/i)||[])[1]||'arquivo').toUpperCase();
+const arqLinks=a=>(a||[]).filter(x=>/^https?:\/\//i.test(x.url)).map(x=>`<a class="chip info" href="${esc(x.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="${esc(x.url)}">${esc(arqNome(x))} ↗</a>`).join(' ');
 const v_=id=>{const e=document.getElementById(id);return e?e.value:''};
 
 /* =========================================================
@@ -947,8 +953,8 @@ function calcUpdate(){
 function vProdutos(){
   const ps=S.produtos.slice().sort((a,b)=>String(a.code).localeCompare(b.code));
   $('#main').innerHTML=offBanner()+head('Produtos','A esteira. Custo e preço sugerido saem dos Parâmetros. Valores por peça. Produto que não paga a sua hora acende vermelho.','<button class="btn" id="pXls">Exportar Excel</button><button class="btn pri" id="pNew">+ Novo produto</button>')+
-  (ps.length?`<div class="tw"><table class="t"><thead><tr><th>Produto</th><th>Status</th><th class="r">Peso</th><th class="r">Impr.</th><th class="r">Pós</th><th class="r">Custo c/ refugo</th><th class="r">Preço sugerido</th><th class="r">Preço praticado</th><th class="r">Margem</th><th class="r">Margem/hora</th><th>Veredicto</th></tr></thead><tbody>
-  ${ps.map(p=>{const s=prodStats(p);return `<tr class="click" data-id="${p.id}"><td><b>${esc(p.code)}</b><small>${esc(p.nome)}</small></td><td>${chipP(p.status)}</td><td class="r">${nf(p.peso)} g</td><td class="r">${nf(p.tempo)} min</td><td class="r">${nf(p.pos)} min</td><td class="r">${brl(s.c.unit)}</td><td class="r">${brl(s.c.preco)}</td><td class="r"><b>${s.praticado?brl(s.praticado):'—'}</b></td><td class="r">${s.margem!=null?brl(s.margem)+'<small>'+pct(s.mpct)+'</small>':'—'}</td><td class="r">${s.mh!=null?brl(s.mh):'—'}</td><td><span class="chip ${s.ver[1]}">${s.ver[0]}</span></td></tr>`}).join('')}
+  (ps.length?`<div class="tw"><table class="t"><thead><tr><th>Produto</th><th>Arquivos</th><th>Status</th><th class="r">Peso</th><th class="r">Impr.</th><th class="r">Pós</th><th class="r">Custo c/ refugo</th><th class="r">Preço sugerido</th><th class="r">Preço praticado</th><th class="r">Margem</th><th class="r">Margem/hora</th><th>Veredicto</th></tr></thead><tbody>
+  ${ps.map(p=>{const s=prodStats(p);return `<tr class="click" data-id="${p.id}"><td><b>${esc(p.code)}</b><small>${esc(p.nome)}</small></td><td>${arqLinks(p.arquivos)||'<span style="color:var(--mute)">—</span>'}</td><td>${chipP(p.status)}</td><td class="r">${nf(p.peso)} g</td><td class="r">${nf(p.tempo)} min</td><td class="r">${nf(p.pos)} min</td><td class="r">${brl(s.c.unit)}</td><td class="r">${brl(s.c.preco)}</td><td class="r"><b>${s.praticado?brl(s.praticado):'—'}</b></td><td class="r">${s.margem!=null?brl(s.margem)+'<small>'+pct(s.mpct)+'</small>':'—'}</td><td class="r">${s.mh!=null?brl(s.mh):'—'}</td><td><span class="chip ${s.ver[1]}">${s.ver[0]}</span></td></tr>`}).join('')}
   </tbody></table></div><p style="color:var(--mute);font-size:13px">Clique numa linha para editar. Margem por hora = margem ÷ tempo de pós-processamento (o tempo humano).</p>`:'<div class="tw"><p class="empty">Nenhum produto ainda. Use <b>+ Novo produto</b> ou calcule uma placa na <b>Calculadora</b> e salve como produto.</p></div>');
   $('#pNew').onclick=()=>prodForm({status:'Ideia'});
   $('#pXls').onclick=()=>xlsx([{name:'Produtos',rows:rowsProdutos()}],'Produtos 3D Ostras '+todayISO()+'.xlsx');
@@ -965,9 +971,10 @@ function prodForm(p){
     ${fld('p_extras','Insumos extras por peça',p.extras??'',{dec:1,suf:'R$',hint:'Argola, chip NFC, ímã, embalagem.'})}
     ${fld('p_preco','Preço praticado',p.preco??'',{dec:1,suf:'R$'})}
     ${fld('p_obs','Observação',p.obs||'',{full:true})}
+    ${fld('p_arq','Arquivos de impressão (STL / 3MF)',arqText(p.arquivos),{ta:1,full:true,hint:'Um link por linha (Google Drive, MakerWorld, Printables). Para dar nome: Corpo 3MF | https://... Só a equipe vê, não aparece no catálogo.'})}
   </div><div class="card" id="pPrev" style="margin-top:14px"></div>`,
   `${p.id?'<button class="btn danger" id="pDel">Excluir</button>':''}<span class="sp"></span><button class="btn" data-close>Cancelar</button><button class="btn pri" id="pSave">Salvar</button>`);
-  const read=()=>({code:v_('p_code').trim().toUpperCase(),status:v_('p_status'),nome:v_('p_nome').trim(),peso:num(v_('p_peso')),tempo:num(v_('p_tempo')),pos:num(v_('p_pos')),extras:num(v_('p_extras')),preco:num(v_('p_preco')),obs:v_('p_obs')});
+  const read=()=>({code:v_('p_code').trim().toUpperCase(),status:v_('p_status'),nome:v_('p_nome').trim(),peso:num(v_('p_peso')),tempo:num(v_('p_tempo')),pos:num(v_('p_pos')),extras:num(v_('p_extras')),preco:num(v_('p_preco')),obs:v_('p_obs'),arquivos:arqParse(v_('p_arq'))});
   const prev=()=>{const d=read(),c=prodCost(d),m=d.preco?d.preco-c.unit-d.preco*c.cg:null;$('#pPrev').innerHTML=`<div class="lines"><div><span>Custo com refugo</span><span>${brl(c.unit)}</span></div><div><span>Preço sugerido</span><span>${brl(c.preco)}</span></div><div><span>Margem no preço praticado</span><span>${m!=null?brl(m)+' · '+pct(m/d.preco):'—'}</span></div><div><span>Margem por hora sua</span><span>${m!=null&&d.pos?brl(m/(d.pos/60)):'—'}</span></div></div>`};
   bg.addEventListener('input',prev);prev();
   $('#pSave').onclick=async()=>{const d=read();if(!d.code||!d.nome){toast('Preencha código e nome.');return}
@@ -1808,7 +1815,7 @@ function pfForm(p){
   `${isNew?'':'<button class="btn danger" id="pfDel">Excluir</button>'}<a class="btn" href="${esc(PUB_URL)}${isNew?'':'#'+esc(p.id)}" target="_blank" rel="noopener">Ver na página</a><span class="sp"></span><button class="btn" id="pfCancel">Cancelar</button><button class="btn pri" id="pfSave">Salvar</button>`);
   const phRender=()=>{$('#pfPh').innerHTML=p.fotos.map((id,i)=>`<div class="pfph-it">${fotoTag(id,'Foto '+(i+1),300)}<div class="pfph-x">${i?`<button type="button" data-cap="${i}" title="Usar como capa">★</button>`:'<span class="pfcap">Capa</span>'}<button type="button" data-rm="${i}" aria-label="Remover foto">×</button></div></div>`).join('')+`<button type="button" class="pfadd" id="pfAdd">+ Adicionar fotos</button>`;
     $('#pfAdd').onclick=()=>{if(!API_URL){toast('Fotos só funcionam com a planilha conectada.');return}$('#pfFile').click()}};
-  const info=()=>{const x=S.produtos.find(q=>q.code===v_('pf_code'));$('#pfInfo').hidden=!x;if(x){const c=prodCost(x);$('#pfInfo').innerHTML=`<div class="lines"><div><span>Custo com refugo (${esc(x.code)})</span><span>${brl(c.unit)}</span></div><div><span>Preço sugerido</span><span>${brl(c.preco)}</span></div><div><span>Preço praticado</span><span>${num(x.preco)?brl(x.preco):'—'}</span></div></div>`}};
+  const info=()=>{const x=S.produtos.find(q=>q.code===v_('pf_code'));$('#pfInfo').hidden=!x;if(x){const c=prodCost(x);$('#pfInfo').innerHTML=`<div class="lines"><div><span>Custo com refugo (${esc(x.code)})</span><span>${brl(c.unit)}</span></div><div><span>Preço sugerido</span><span>${brl(c.preco)}</span></div><div><span>Preço praticado</span><span>${num(x.preco)?brl(x.preco):'—'}</span></div>${(x.arquivos||[]).length?`<div><span>Arquivos de impressão</span><span>${arqLinks(x.arquivos)}</span></div>`:''}</div>`}};
   phRender();info();$('#pf_code').onchange=info;
   $('#pfPh').onclick=ev=>{const c=ev.target.closest('[data-cap]'),r=ev.target.closest('[data-rm]');
     if(c){const i=+c.dataset.cap;p.fotos.unshift(p.fotos.splice(i,1)[0]);phRender()}
