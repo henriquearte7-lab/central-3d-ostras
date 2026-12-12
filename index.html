@@ -484,7 +484,7 @@ const EF=[['nome','Nome da empresa'],['slogan','Slogan'],['dados','Dados no cabe
   ['obs','Observações padrão','ta'],['rodapeE','Rodapé (esquerda)','ta'],['rodapeD','Rodapé (direita)','ta']];
 
 /* ---------- Estado ---------- */
-const S={P:{...DP},E:{...DE},C:{},produtos:[],vendas:[],investimentos:[],testes:[],propostas:[],estoque:[],movimentos:[],portfolio:[],pedidos:[],parceiros:[],comissoes:[],consignados:[]};
+const S={P:{...DP},E:{...DE},C:{},produtos:[],vendas:[],investimentos:[],testes:[],propostas:[],estoque:[],movimentos:[],portfolio:[],pedidos:[],parceiros:[],comissoes:[],consignados:[],extrato:[]};
 
 const carga=()=>S.P.cartao+S.P.das+S.P.mkt;
 
@@ -527,7 +527,7 @@ function vendaCalc(v){let total=0,cust=0,tax=0;(v.itens||[]).forEach(it=>{const 
 
 /* ---------- Banco: Planilha Google via Apps Script ---------- */
 const API_URL='https://script.google.com/macros/s/AKfycbywlMxit6uezRQN6guIEeavW5KsqIL_JKDx7rjhTt83XBizOihFicwqHocWpwZ29aCI/exec';
-const COLS=['produtos','vendas','investimentos','testes','propostas','estoque','movimentos','portfolio','pedidos','parceiros','comissoes','consignados'];
+const COLS=['produtos','vendas','investimentos','testes','propostas','estoque','movimentos','portfolio','pedidos','parceiros','comissoes','consignados','extrato'];
 let online=false, booted=false, pin=LS.get('o3d_pin',''), pessoa=LS.get('o3d_pessoa',''), ACESSO={grupo:'',nomes:[]}, pending=0, lastLoad=0;
 const donoDe=r=>r&&r._criadoPor||'HR', podeExcluir=r=>!API_URL||donoDe(r)===ACESSO.grupo;
 let seq=0;const newId=p=>p+Date.now().toString(36)+(seq++).toString(36)+Math.random().toString(36).slice(2,6);
@@ -666,7 +666,7 @@ function meiRows(ano){
 }
 
 /* ---------- Navegação ---------- */
-const VIEWS={painel:vHome,indicadores:vIndicadores,pedidos:vPedidos,calculadora:vCalc,propostas:vPropostas,vendas:vVendas,parceiros:vParceiros,produtos:vProdutos,estoque:vEstoque,portfolio:vPortfolio,investimento:vInvest,testes:vTestes,relatorios:vRelatorios,parametros:vParams,historico:vHistorico};
+const VIEWS={painel:vHome,indicadores:vIndicadores,pedidos:vPedidos,calculadora:vCalc,propostas:vPropostas,vendas:vVendas,parceiros:vParceiros,produtos:vProdutos,estoque:vEstoque,portfolio:vPortfolio,investimento:vInvest,extrato:vExtrato,testes:vTestes,relatorios:vRelatorios,parametros:vParams,historico:vHistorico};
 const view=()=>{const h=location.hash.slice(1);return VIEWS[h]?h:'painel'};
 function render(){const v=view();navRender(v);VIEWS[v]();}
 window.addEventListener('hashchange',()=>{if(API_URL&&!online)return;render();window.scrollTo(0,0)});
@@ -722,9 +722,9 @@ const NAV=[
   {id:'inicio',t:'Início',ic:'home',v:['painel']},
   {id:'comercial',t:'Comercial',ic:'bag',v:['pedidos','propostas','vendas','parceiros','portfolio']},
   {id:'producao',t:'Produção',ic:'cube',v:['produtos','calculadora','estoque','testes']},
-  {id:'financas',t:'Finanças',ic:'chart',v:['indicadores','investimento','relatorios']},
+  {id:'financas',t:'Finanças',ic:'chart',v:['indicadores','extrato','investimento','relatorios']},
   {id:'ajustes',t:'Ajustes',ic:'gear',v:['parametros','historico']}];
-const VNOME={painel:'Início',pedidos:'Pedidos',propostas:'Propostas',vendas:'Vendas',parceiros:'Parceiros',portfolio:'Portfólio',produtos:'Produtos',calculadora:'Calculadora',estoque:'Estoque',testes:'Testes',indicadores:'Indicadores',investimento:'Investimento',relatorios:'Relatórios',parametros:'Parâmetros',historico:'Histórico'};
+const VNOME={painel:'Início',pedidos:'Pedidos',propostas:'Propostas',vendas:'Vendas',parceiros:'Parceiros',portfolio:'Portfólio',produtos:'Produtos',calculadora:'Calculadora',estoque:'Estoque',testes:'Testes',indicadores:'Indicadores',extrato:'Extrato',investimento:'Investimento',relatorios:'Relatórios',parametros:'Parâmetros',historico:'Histórico'};
 const grupoDe=v=>NAV.find(g=>g.v.includes(v))||NAV[0];
 function navRender(v){
   const g=grupoDe(v),last=LS.get('o3d_nav',{});last[g.id]=v;LS.set('o3d_nav',last);
@@ -1237,7 +1237,7 @@ const vendaToPdStatus=s=>({'Orçamento enviado':'Orçado','Em produção':'Em pr
 /* =========================================================
    HISTÓRICO (quem fez o quê, quando, e como estava antes)
    ========================================================= */
-const ONDE={pedidos:'Pedidos',propostas:'Propostas',vendas:'Vendas',parceiros:'Parceiros',comissoes:'Pagamentos de comissão',consignados:'Consignação',produtos:'Produtos',estoque:'Estoque',movimentos:'Movimentos de estoque',portfolio:'Portfólio',investimentos:'Investimento',testes:'Testes',config:'Parâmetros e configurações',drive:'Fotos no Drive'};
+const ONDE={pedidos:'Pedidos',propostas:'Propostas',vendas:'Vendas',parceiros:'Parceiros',comissoes:'Pagamentos de comissão',consignados:'Consignação',extrato:'Extrato bancário',produtos:'Produtos',estoque:'Estoque',movimentos:'Movimentos de estoque',portfolio:'Portfólio',investimentos:'Investimento',testes:'Testes',config:'Parâmetros e configurações',drive:'Fotos no Drive'};
 let H=[],hGrupo='Todos',hOnde='Todos',hBusca='',hCarregado=0;
 async function vHistorico(){
   const draw=()=>{const nrm=t=>String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(),bq=nrm(hBusca);
@@ -1265,6 +1265,61 @@ const chipH=a=>`<span class="chip ${/Excluiu|Apagou/.test(a)?'bad':/Criou|Enviou
 /* =========================================================
    INVESTIMENTO
    ========================================================= */
+/* =========================================================
+   EXTRATO BANCÁRIO (tudo que entra e sai da conta)
+   ========================================================= */
+const ORIG_EX=['Cliente','Henrique e Rosângela','Renato e Andressa','Comissão','Compra / fornecedor','Outro'];
+const ORIG_CHIP={'Cliente':'good','Henrique e Rosângela':'info','Renato e Andressa':'warn','Comissão':'bad','Compra / fornecedor':'bad','Outro':''};
+const nrmN=t=>String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+/* Quem é quem no extrato: nomes completos como aparecem no banco */
+const EX_PESSOAS=[[/rosangela pavao|henrique lima/,'Henrique e Rosângela'],[/renato rosa coutinho|andressa ribeiro/,'Renato e Andressa']];
+function exOrigem(nome,tipo){const n=nrmN(nome);for(const [re,o] of EX_PESSOAS)if(re.test(n))return o;
+  if(tipo==='Saída')return S.parceiros.some(p=>nrmN(p.nome)===n)?'Comissão':'Compra / fornecedor';return 'Cliente'}
+const exSinal=x=>x.tipo==='Saída'?-num(x.valor):num(x.valor);
+const exOrd=(a,b)=>String(a.data).localeCompare(String(b.data))||String(a.hora||'').localeCompare(String(b.hora||''));
+function exVinc(x){if(x.vendaId){const v=S.vendas.find(v=>v.id===x.vendaId);if(v)return '<span class="chip info">Venda · '+esc(String(v.cliente).slice(0,28))+'</span>'}
+  if(x.comissaoId){const c=S.comissoes.find(c=>c.id===x.comissaoId);if(c)return '<span class="chip">Comissão · '+esc(pcNome(c.parceiroId))+'</span>'}
+  return x.tipo==='Entrada'&&!/conferencia|teste/i.test(nrmN(x.obs))?'<span class="chip warn">sem vínculo</span>':''}
+let exMes='Todos',exOrig='Todos';
+function vExtrato(){
+  const all=S.extrato.slice().sort(exOrd);let saldo=0;const sal={};all.forEach(x=>{saldo+=exSinal(x);sal[x.id]=saldo});
+  const meses=['Todos',...new Set(all.map(x=>String(x.data).slice(0,7)))].filter(Boolean);
+  const l=all.filter(x=>(exMes==='Todos'||String(x.data).startsWith(exMes))&&(exOrig==='Todos'||x.origem===exOrig));
+  const ent=l.filter(x=>x.tipo==='Entrada').reduce((a,x)=>a+num(x.valor),0),sai=l.filter(x=>x.tipo==='Saída').reduce((a,x)=>a+num(x.valor),0);
+  const porO=o=>all.filter(x=>(exMes==='Todos'||String(x.data).startsWith(exMes))&&x.origem===o).reduce((a,x)=>a+exSinal(x),0);
+  const qtO=o=>all.filter(x=>(exMes==='Todos'||String(x.data).startsWith(exMes))&&x.origem===o).length;
+  const mesN=m=>{const [y,mm]=m.split('-');return MES_NOME[+mm-1]+' de '+y};
+  const ult=all.length?all[all.length-1]:null;
+  $('#main').innerHTML=offBanner()+head('Extrato da conta','Tudo que entrou e saiu da conta InfinitePay do negócio, com a origem de cada valor: clientes, Henrique e Rosângela, Renato e Andressa e comissões.','<button class="btn" id="exXls">Exportar Excel</button><button class="btn pri" id="exNew">+ Lançamento</button>')+
+  `<div class="kpis"><div class="kpi hl"><span class="l">Saldo da conta</span><span class="v">${brl(saldo)}</span><span class="h">${ult?'até '+fmtDate(ult.data):'—'}</span></div>
+   <div class="kpi"><span class="l">Entradas${exMes==='Todos'?'':' · '+MES_ABR[+exMes.slice(5)-1]}</span><span class="v" style="color:var(--good)">${brl(ent)}</span><span class="h">${l.filter(x=>x.tipo==='Entrada').length} lançamentos</span></div>
+   <div class="kpi"><span class="l">Saídas${exMes==='Todos'?'':' · '+MES_ABR[+exMes.slice(5)-1]}</span><span class="v" style="color:var(--bad)">${brl(sai)}</span><span class="h">${l.filter(x=>x.tipo==='Saída').length} lançamentos</span></div></div>
+  <div class="kpis">${['Cliente','Henrique e Rosângela','Renato e Andressa','Comissão'].map(o=>`<div class="kpi click" data-o="${o}" style="cursor:pointer"><span class="l">${o==='Cliente'?'Pix de clientes':o==='Comissão'?'Comissões pagas':'Entradas de '+o}</span><span class="v">${brl(Math.abs(porO(o)))}</span><span class="h">${qtO(o)} lançamento(s) · toque para filtrar</span></div>`).join('')}</div>
+  <div class="filters">${['Todos',...ORIG_EX].map(o=>`<button data-f="${esc(o)}" class="${o===exOrig?'on':''}">${o==='Todos'?'Todas as origens':esc(o)}</button>`).join('')}
+   <select id="exMes" style="margin-left:auto;border:1px solid var(--line);border-radius:20px;padding:5px 10px;background:var(--surface)">${meses.map(m=>`<option value="${m}"${m===exMes?' selected':''}>${m==='Todos'?'Todo o período':mesN(m)}</option>`).join('')}</select></div>
+  <div class="sec">${l.length?`<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Nome no banco</th><th>Origem</th><th>Vínculo</th><th class="r">Valor</th><th class="r">Saldo</th></tr></thead><tbody>
+  ${l.slice().reverse().map(x=>`<tr class="click" data-id="${x.id}"><td class="num" style="white-space:nowrap">${fmtDate(x.data)}<small>${esc(x.hora||'')}</small></td><td>${esc(x.nome)}${x.obs?`<small>${esc(x.obs)}</small>`:''}</td><td><span class="chip ${ORIG_CHIP[x.origem]||''}">${esc(x.origem)}</span></td><td>${exVinc(x)}</td><td class="r num" style="color:var(--${x.tipo==='Saída'?'bad':'good'});font-weight:700">${x.tipo==='Saída'?'−':'+'} ${brl(x.valor)}</td><td class="r num">${brl(sal[x.id])}</td></tr>`).join('')}
+  </tbody></table></div>`:'<div class="tw"><p class="empty">Nenhum lançamento neste filtro.</p></div>'}</div>`;
+  $$('#main .filters button').forEach(b=>b.onclick=()=>{exOrig=b.dataset.f;vExtrato()});
+  $$('#main .kpi[data-o]').forEach(b=>b.onclick=()=>{exOrig=exOrig===b.dataset.o?'Todos':b.dataset.o;vExtrato()});
+  $('#exMes').onchange=e=>{exMes=e.target.value;vExtrato()};
+  $('#exXls').onclick=()=>xlsx([{name:'Extrato',rows:all.map(x=>({'Data':fmtDate(x.data),'Hora':x.hora||'','Tipo':x.tipo,'Nome no banco':x.nome,'Origem':x.origem,'Valor (R$)':r2(exSinal(x)),'Saldo (R$)':r2(sal[x.id]),'Venda vinculada':x.vendaId?((S.vendas.find(v=>v.id===x.vendaId)||{}).cliente||''):'','Observação':x.obs||''}))},
+    {name:'Por origem',rows:ORIG_EX.map(o=>({'Origem':o,'Entradas (R$)':r2(all.filter(x=>x.origem===o&&x.tipo==='Entrada').reduce((a,x)=>a+num(x.valor),0)),'Saídas (R$)':r2(all.filter(x=>x.origem===o&&x.tipo==='Saída').reduce((a,x)=>a+num(x.valor),0)),'Lançamentos':all.filter(x=>x.origem===o).length}))}],safeName('Extrato 3D Ostras '+todayISO())+'.xlsx');
+  $('#exNew').onclick=()=>exForm({data:todayISO(),tipo:'Entrada',banco:'InfinitePay'});
+  $$('#main tr[data-id]').forEach(tr=>tr.onclick=()=>exForm(S.extrato.find(x=>x.id===tr.dataset.id)));
+}
+function exForm(x){
+  const vs=S.vendas.slice().sort((a,b)=>String(b.data).localeCompare(String(a.data)));
+  modal(x.id?'Lançamento do extrato':'Novo lançamento',`<div class="grid">${fld('ex_data','Data',x.data,{type:'date'})}${fld('ex_hora','Hora',x.hora||'',{ph:'14:20'})}${fld('ex_tipo','Tipo',x.tipo,{sel:['Entrada','Saída']})}${fld('ex_valor','Valor',x.valor??'',{dec:1,suf:'R$'})}${fld('ex_nome','Nome como aparece no banco',x.nome||'',{full:true})}${fld('ex_orig','Origem',x.origem||'',{sel:['(automática)',...ORIG_EX]})}
+   <div class="f full"><label for="ex_venda">Venda vinculada</label><select id="ex_venda"><option value="">— nenhuma —</option>${vs.map(v=>`<option value="${v.id}"${v.id===x.vendaId?' selected':''}>${fmtDate(v.data)} · ${esc(String(v.cliente).slice(0,50))} · ${brl(vendaCalc(v).total)}</option>`).join('')}</select></div>
+   ${fld('ex_obs','Observação',x.obs||'',{ta:true,full:true})}</div>`,
+  `${x.id?'<button class="btn danger" id="exDel">Excluir</button>':''}<span class="sp"></span><button class="btn" data-close>Cancelar</button><button class="btn pri" id="exSave">Salvar</button>`);
+  $('#exSave').onclick=async()=>{const d={vendaId:'',comissaoId:x.comissaoId||'',data:v_('ex_data'),hora:v_('ex_hora').trim(),tipo:v_('ex_tipo'),valor:num(v_('ex_valor')),nome:v_('ex_nome').trim(),vendaId:v_('ex_venda'),obs:v_('ex_obs').trim(),banco:x.banco||'InfinitePay',ts:x.ts||Date.now()};
+    d.origem=v_('ex_orig')&&v_('ex_orig')!=='(automática)'?v_('ex_orig'):exOrigem(d.nome,d.tipo);
+    if(!d.nome||!d.valor){toast('Informe nome e valor.');return}
+    if(await put('extrato',x.id||newId('ex'),d)){closeModal();toast('Lançamento salvo')}};
+  if(x.id)confirmBtn($('#exDel'),async()=>{if(!podeExcluir(x)){semPermissao(x);return}if(!await del('extrato',x.id))return;closeModal();toast('Lançamento excluído')});
+}
 function vInvest(){
   const xs=S.investimentos.slice().sort((a,b)=>String(b.data).localeCompare(String(a.data)));
   const tot=xs.reduce((a,x)=>a+num(x.valor),0);
