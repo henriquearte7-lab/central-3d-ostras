@@ -994,7 +994,7 @@ function vVendas(){
   $('#main').innerHTML=offBanner()+head('Vendas e orçamentos','Registre todo orçamento, inclusive o que não fechar. Só conta como receita o que estiver Entregue ou Pago. Preencha as horas gastas: sem elas o R$/hora mente.','<button class="btn" id="vXls">Exportar Excel</button><button class="btn pri" id="vNew">+ Nova venda</button>')+
   `<div class="filters">${['Todas',...STATUS_V].map(s=>`<button data-f="${s}" class="${s===vFilter?'on':''}">${s} <span class="num">${s==='Todas'?vs.length:vs.filter(v=>v.status===s).length}</span></button>`).join('')}</div>`+
   (list.length?`<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Cliente</th><th>Itens</th><th>Canal</th><th class="r">Total</th><th class="r">Margem</th><th class="r">Horas</th><th class="r">R$/hora</th><th>Status</th><th>Nota</th></tr></thead><tbody>
-  ${list.map(v=>{const c=vendaCalc(v),semC=(v.itens||[]).some(i=>!num(i.cu)&&!i.passa&&num(i.vu)>0);return `<tr class="click" data-id="${v.id}"><td class="num">${fmtDate(v.data)}</td><td><b>${esc(v.cliente||'—')}</b><small>${esc([v.cidade,v.pf].filter(Boolean).join(' · '))}</small></td><td>${(v.itens||[]).map(i=>esc(nf(num(i.q),0)+'× '+(i.code||i.d||'Avulso'))).join('<br>')}${semC?'<br><span class="chip warn">custo não informado</span>':''}</td><td>${esc(v.canal||'')}${v.parceiroId?`<small>${esc(pcNome(v.parceiroId))}${c.com?' · comissão '+brl(c.com):''}</small>`:''}</td><td class="r">${brl(c.total)}</td><td class="r">${brl(c.margem)}<small>${c.total>0?pct(c.margem/c.total)+' da venda':'—'}</small></td><td class="r">${nf(v.horas)}</td><td class="r">${c.mh!=null?brl(c.mh):'—'}</td><td>${chipV(v.status)}</td><td>${esc(v.nota||'')}</td></tr>`}).join('')}
+  ${list.map(v=>{const c=vendaCalc(v),semC=(v.itens||[]).some(i=>!num(i.cu)&&!i.passa&&num(i.vu)>0);return `<tr class="click" data-id="${v.id}"><td class="num">${fmtDate(v.data)}</td><td><b>${esc(v.cliente||'—')}</b><small>${esc([GNOME[v.grupoVenda]||'sem grupo',v.cidade,v.pf].filter(Boolean).join(' · '))}</small></td><td>${(v.itens||[]).map(i=>esc(nf(num(i.q),0)+'× '+(i.code||i.d||'Avulso'))).join('<br>')}${semC?'<br><span class="chip warn">custo não informado</span>':''}</td><td>${esc(v.canal||'')}${v.parceiroId?`<small>${esc(pcNome(v.parceiroId))}${c.com?' · comissão '+brl(c.com):''}</small>`:''}</td><td class="r">${brl(c.total)}</td><td class="r">${brl(c.margem)}<small>${c.total>0?pct(c.margem/c.total)+' da venda':'—'}</small></td><td class="r">${nf(v.horas)}</td><td class="r">${c.mh!=null?brl(c.mh):'—'}</td><td>${chipV(v.status)}</td><td>${esc(v.nota||'')}</td></tr>`}).join('')}
   </tbody><tfoot><tr><td colspan="4">${list.length} ${list.length===1?'registro':'registros'}</td><td class="r">${brl(tot.t)}</td><td class="r">${brl(tot.m)}<small>${tot.t>0?pct(tot.m/tot.t)+' da venda':''}</small></td><td class="r">${nf(tot.h)}</td><td class="r">${tot.h?brl(tot.m/tot.h):'—'}</td><td colspan="2"></td></tr></tfoot></table></div>`
   :`<div class="tw"><p class="empty">${vs.length?'Nenhum registro com este status.':'Nenhuma venda ainda. Use <b>+ Nova venda</b>, ou registre direto de uma proposta pronta.'}</p></div>`);
   $('#vNew').onclick=()=>vendaForm({data:todayISO(),status:'Orçamento enviado',canal:'Instagram',pf:'PJ',nota:'Não',tipo:'Comércio',itens:[{code:'',d:'',q:1,vu:0,cu:0}]});
@@ -1015,6 +1015,7 @@ function vendaForm(v){
     ${fld('v_data','Data',v.data,{type:'date'})}${fld('v_status','Status',v.status,{sel:STATUS_V})}
     ${fld('v_cli','Cliente',v.cliente||'')}${fld('v_canal','Canal / origem',v.canal,{sel:CANAIS})}
     ${fld('v_cid','Cidade',v.cidade||'')}${fld('v_pf','PF ou PJ',v.pf,{sel:['PF','PJ']})}
+    ${fld('v_grp','Venda de',v.id?(v.grupoVenda||''):(v.grupoVenda||ACESSO.grupo||''),{sel:GRUPOS_V,hint:'Quem trouxe o cliente. Separa os Pix do extrato por grupo.'})}
   </div>
   <fieldset style="margin-top:18px"><legend>Itens</legend><div class="items-ed" id="vItems">${itemsHTML()}</div>
     <button class="btn sm" id="vAdd" style="margin-top:8px">+ Item</button>
@@ -1042,7 +1043,7 @@ function vendaForm(v){
   bg.addEventListener('input',e=>{if(e.target.id==='v_com')comAuto=false;if(e.target.id==='v_horas'||e.target.id==='v_com')prev()});
   $('#v_pc').onchange=()=>{comAuto=true;if(v_('v_pc'))$('#v_canal').value='Revenda / parceiro';else $('#v_com').value='';prev()};prev();
   $('#vSave').onclick=async()=>{const d={data:v_('v_data'),status:v_('v_status'),cliente:v_('v_cli').trim(),canal:v_('v_canal'),cidade:v_('v_cid').trim(),pf:v_('v_pf'),
-      itens:v.itens.map(it=>({code:it.code||'',d:it.d||'',q:num(it.q),vu:num(it.vu),cu:num(it.cu),...(it.passa?{passa:true}:{})})),horas:num(v_('v_horas')),nota:v_('v_nota'),tipo:v_('v_tipo'),obs:v_('v_obs'),parceiroId:v_('v_pc'),comissao:v_('v_pc')?num(v_('v_com')):0,
+      itens:v.itens.map(it=>({code:it.code||'',d:it.d||'',q:num(it.q),vu:num(it.vu),cu:num(it.cu),...(it.passa?{passa:true}:{})})),horas:num(v_('v_horas')),nota:v_('v_nota'),tipo:v_('v_tipo'),obs:v_('v_obs'),grupoVenda:v_('v_grp'),...(v.vendedor?{vendedor:v.vendedor}:{}),parceiroId:v_('v_pc'),comissao:v_('v_pc')?num(v_('v_com')):0,
       ...(v.propostaId?{propostaId:v.propostaId}:{}),...(v.pedidoId?{pedidoId:v.pedidoId}:{}),ts:v.ts||Date.now()};
     if(!d.cliente){toast('Informe o cliente.');return}
     const zero=d.itens.findIndex(it=>!it.passa&&num(it.q)>0&&num(it.vu)===0);if(zero>=0&&d.status!=='Perdido'){toast('O item '+(zero+1)+' está sem valor. Preencha o valor unitário antes de salvar.');return}
@@ -1211,7 +1212,7 @@ async function pedToProp(p){
   n.canal=p.canal||'Instagram';n.ref='Pedido '+p.num;n.pedidoId=p.id;n.itens=r.itens;n.cond=condDoPedido(p,n.cond);
   n.id=pid;n.ts=Date.now();n.vendaId=vid;cur=n;
   if(!await put('propostas',n.id,JSON.parse(JSON.stringify(n))))return;
-  await put('vendas',vid,{data:todayISO(),status:'Orçamento enviado',cliente:p.cliente||'',canal:p.canal||'Instagram',cidade:p.cidade||'',pf:p.pf||'PF',nota:'Não',tipo:'Comércio',itens:vendaItensDaProposta(n),horas:0,obs:'Pedido '+p.num+' · Proposta '+n.num,propostaId:n.id,pedidoId:p.id,ts:Date.now()});
+  await put('vendas',vid,{grupoVenda:ACESSO.grupo||'',data:todayISO(),status:'Orçamento enviado',cliente:p.cliente||'',canal:p.canal||'Instagram',cidade:p.cidade||'',pf:p.pf||'PF',nota:'Não',tipo:'Comércio',itens:vendaItensDaProposta(n),horas:0,obs:'Pedido '+p.num+' · Proposta '+n.num,propostaId:n.id,pedidoId:p.id,ts:Date.now()});
   if(!API_URL)await patchRec('pedidos',p.id,{...(p.status==='Anotado'?{status:'Orçado'}:{}),propostaId:n.id,vendaId:vid});else await load(true);
   if(view()==='propostas')vPropostas();else location.hash='#propostas';
   avisoOrc(n,r,pi);
@@ -1268,6 +1269,9 @@ const chipH=a=>`<span class="chip ${/Excluiu|Apagou/.test(a)?'bad':/Criou|Enviou
 /* =========================================================
    EXTRATO BANCÁRIO (tudo que entra e sai da conta)
    ========================================================= */
+const GRUPOS_V=[['','— não informado —'],['HR','Henrique e Rosângela'],['RA','Renato e Andressa']];
+const GNOME={HR:'Henrique e Rosângela',RA:'Renato e Andressa'};
+const exGrupo=x=>{if(x.origem==='Henrique e Rosângela')return 'HR';if(x.origem==='Renato e Andressa')return 'RA';const v=x.vendaId&&S.vendas.find(v=>v.id===x.vendaId);return v&&v.grupoVenda||''};
 const ORIG_EX=['Cliente','Henrique e Rosângela','Renato e Andressa','Comissão','Compra / fornecedor','Outro'];
 const ORIG_CHIP={'Cliente':'good','Henrique e Rosângela':'info','Renato e Andressa':'warn','Comissão':'bad','Compra / fornecedor':'bad','Outro':''};
 const nrmN=t=>String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
@@ -1290,23 +1294,38 @@ function vExtrato(){
   const qtO=o=>all.filter(x=>(exMes==='Todos'||String(x.data).startsWith(exMes))&&x.origem===o).length;
   const mesN=m=>{const [y,mm]=m.split('-');return MES_NOME[+mm-1]+' de '+y};
   const ult=all.length?all[all.length-1]:null;
-  $('#main').innerHTML=offBanner()+head('Extrato da conta','Tudo que entrou e saiu da conta InfinitePay do negócio, com a origem de cada valor: clientes, Henrique e Rosângela, Renato e Andressa e comissões.','<button class="btn" id="exXls">Exportar Excel</button><button class="btn pri" id="exNew">+ Lançamento</button>')+
+  $('#main').innerHTML=offBanner()+head('Extrato da conta','Tudo que entrou e saiu da conta InfinitePay do negócio, com a origem de cada valor: clientes, Henrique e Rosângela, Renato e Andressa e comissões.','<button class="btn" id="exGrp">Marcar vendas por grupo</button><button class="btn" id="exXls">Exportar Excel</button><button class="btn pri" id="exNew">+ Lançamento</button>')+
   `<div class="kpis"><div class="kpi hl"><span class="l">Saldo da conta</span><span class="v">${brl(saldo)}</span><span class="h">${ult?'até '+fmtDate(ult.data):'—'}</span></div>
    <div class="kpi"><span class="l">Entradas${exMes==='Todos'?'':' · '+MES_ABR[+exMes.slice(5)-1]}</span><span class="v" style="color:var(--good)">${brl(ent)}</span><span class="h">${l.filter(x=>x.tipo==='Entrada').length} lançamentos</span></div>
    <div class="kpi"><span class="l">Saídas${exMes==='Todos'?'':' · '+MES_ABR[+exMes.slice(5)-1]}</span><span class="v" style="color:var(--bad)">${brl(sai)}</span><span class="h">${l.filter(x=>x.tipo==='Saída').length} lançamentos</span></div></div>
+  <div class="kpis">${['HR','RA'].map(g=>{const xs=all.filter(x=>(exMes==='Todos'||String(x.data).startsWith(exMes))&&x.tipo==='Entrada'&&exGrupo(x)===g);return `<div class="kpi" style="border-left:4px solid var(--${g==='HR'?'info':'warn'})"><span class="l">Tudo que entrou · ${GNOME[g]}</span><span class="v">${brl(xs.reduce((a,x)=>a+num(x.valor),0))}</span><span class="h">clientes deles + depósitos deles · ${xs.length} Pix</span></div>`}).join('')}${(()=>{const xs=all.filter(x=>(exMes==='Todos'||String(x.data).startsWith(exMes))&&x.tipo==='Entrada'&&!exGrupo(x));return `<div class="kpi" style="border-left:4px solid var(--bad)"><span class="l">Entradas sem grupo</span><span class="v">${brl(xs.reduce((a,x)=>a+num(x.valor),0))}</span><span class="h">${xs.length?xs.length+' Pix · use "Marcar vendas por grupo"':'tudo identificado'}</span></div>`})()}</div>
   <div class="kpis">${['Cliente','Henrique e Rosângela','Renato e Andressa','Comissão'].map(o=>`<div class="kpi click" data-o="${o}" style="cursor:pointer"><span class="l">${o==='Cliente'?'Pix de clientes':o==='Comissão'?'Comissões pagas':'Entradas de '+o}</span><span class="v">${brl(Math.abs(porO(o)))}</span><span class="h">${qtO(o)} lançamento(s) · toque para filtrar</span></div>`).join('')}</div>
   <div class="filters">${['Todos',...ORIG_EX].map(o=>`<button data-f="${esc(o)}" class="${o===exOrig?'on':''}">${o==='Todos'?'Todas as origens':esc(o)}</button>`).join('')}
    <select id="exMes" style="margin-left:auto;border:1px solid var(--line);border-radius:20px;padding:5px 10px;background:var(--surface)">${meses.map(m=>`<option value="${m}"${m===exMes?' selected':''}>${m==='Todos'?'Todo o período':mesN(m)}</option>`).join('')}</select></div>
-  <div class="sec">${l.length?`<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Nome no banco</th><th>Origem</th><th>Vínculo</th><th class="r">Valor</th><th class="r">Saldo</th></tr></thead><tbody>
-  ${l.slice().reverse().map(x=>`<tr class="click" data-id="${x.id}"><td class="num" style="white-space:nowrap">${fmtDate(x.data)}<small>${esc(x.hora||'')}</small></td><td>${esc(x.nome)}${x.obs?`<small>${esc(x.obs)}</small>`:''}</td><td><span class="chip ${ORIG_CHIP[x.origem]||''}">${esc(x.origem)}</span></td><td>${exVinc(x)}</td><td class="r num" style="color:var(--${x.tipo==='Saída'?'bad':'good'});font-weight:700">${x.tipo==='Saída'?'−':'+'} ${brl(x.valor)}</td><td class="r num">${brl(sal[x.id])}</td></tr>`).join('')}
+  <div class="sec">${l.length?`<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Nome no banco</th><th>Origem</th><th>Grupo</th><th>Vínculo</th><th class="r">Valor</th><th class="r">Saldo</th></tr></thead><tbody>
+  ${l.slice().reverse().map(x=>`<tr class="click" data-id="${x.id}"><td class="num" style="white-space:nowrap">${fmtDate(x.data)}<small>${esc(x.hora||'')}</small></td><td>${esc(x.nome)}${x.obs?`<small>${esc(x.obs)}</small>`:''}</td><td><span class="chip ${ORIG_CHIP[x.origem]||''}">${esc(x.origem)}</span></td><td>${x.tipo==='Saída'?'':exGrupo(x)?`<span class="chip ${exGrupo(x)==='HR'?'info':'warn'}">${exGrupo(x)}</span>`:'<span class="chip bad">sem grupo</span>'}</td><td>${exVinc(x)}</td><td class="r num" style="color:var(--${x.tipo==='Saída'?'bad':'good'});font-weight:700">${x.tipo==='Saída'?'−':'+'} ${brl(x.valor)}</td><td class="r num">${brl(sal[x.id])}</td></tr>`).join('')}
   </tbody></table></div>`:'<div class="tw"><p class="empty">Nenhum lançamento neste filtro.</p></div>'}</div>`;
   $$('#main .filters button').forEach(b=>b.onclick=()=>{exOrig=b.dataset.f;vExtrato()});
   $$('#main .kpi[data-o]').forEach(b=>b.onclick=()=>{exOrig=exOrig===b.dataset.o?'Todos':b.dataset.o;vExtrato()});
   $('#exMes').onchange=e=>{exMes=e.target.value;vExtrato()};
-  $('#exXls').onclick=()=>xlsx([{name:'Extrato',rows:all.map(x=>({'Data':fmtDate(x.data),'Hora':x.hora||'','Tipo':x.tipo,'Nome no banco':x.nome,'Origem':x.origem,'Valor (R$)':r2(exSinal(x)),'Saldo (R$)':r2(sal[x.id]),'Venda vinculada':x.vendaId?((S.vendas.find(v=>v.id===x.vendaId)||{}).cliente||''):'','Observação':x.obs||''}))},
+  $('#exXls').onclick=()=>xlsx([{name:'Extrato',rows:all.map(x=>({'Data':fmtDate(x.data),'Hora':x.hora||'','Tipo':x.tipo,'Nome no banco':x.nome,'Origem':x.origem,'Grupo':x.tipo==='Saída'?'':(GNOME[exGrupo(x)]||'sem grupo'),'Valor (R$)':r2(exSinal(x)),'Saldo (R$)':r2(sal[x.id]),'Venda vinculada':x.vendaId?((S.vendas.find(v=>v.id===x.vendaId)||{}).cliente||''):'','Observação':x.obs||''}))},
     {name:'Por origem',rows:ORIG_EX.map(o=>({'Origem':o,'Entradas (R$)':r2(all.filter(x=>x.origem===o&&x.tipo==='Entrada').reduce((a,x)=>a+num(x.valor),0)),'Saídas (R$)':r2(all.filter(x=>x.origem===o&&x.tipo==='Saída').reduce((a,x)=>a+num(x.valor),0)),'Lançamentos':all.filter(x=>x.origem===o).length}))}],safeName('Extrato 3D Ostras '+todayISO())+'.xlsx');
+  $('#exGrp').onclick=grpLote;
   $('#exNew').onclick=()=>exForm({data:todayISO(),tipo:'Entrada',banco:'InfinitePay'});
   $$('#main tr[data-id]').forEach(tr=>tr.onclick=()=>exForm(S.extrato.find(x=>x.id===tr.dataset.id)));
+}
+function grpLote(){
+  let soFalta=true;
+  const draw=()=>{const vs=S.vendas.filter(v=>v.status!=='Perdido'&&(!soFalta||!v.grupoVenda)).sort((a,b)=>String(b.data).localeCompare(String(a.data)));
+    const falta=S.vendas.filter(v=>v.status!=='Perdido'&&!v.grupoVenda).length;
+    $('#gl').innerHTML=`<p style="margin:0 0 10px;color:var(--mute)">Toque em <b>HR</b> ou <b>RA</b> em cada venda. Salva na hora. Faltam <b>${falta}</b>.</p>
+     <label style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><input type="checkbox" id="glF" ${soFalta?'checked':''}> Mostrar só as que faltam</label>
+     ${vs.length?`<div class="tw"><table class="t"><tbody>${vs.map(v=>`<tr><td class="num" style="white-space:nowrap">${fmtDate(v.data)}</td><td><b>${esc(v.cliente||'—')}</b><small>${brl(vendaCalc(v).total)}${v.vendedor?' · vendedor: '+esc(v.vendedor):''}</small></td><td class="r" style="white-space:nowrap">${['HR','RA'].map(g=>`<button class="btn sm${v.grupoVenda===g?' pri':''}" data-v="${v.id}" data-g="${g}">${g}</button>`).join(' ')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Todas as vendas já têm grupo. 🎉</p>'}`;
+    $('#glF').onchange=e=>{soFalta=e.target.checked;draw()};
+    $$('#gl [data-g]').forEach(b=>b.onclick=async()=>{const v=S.vendas.find(x=>x.id===b.dataset.v);if(!v)return;b.disabled=true;
+      if(await patchRec('vendas',v.id,{grupoVenda:b.dataset.g})){v.grupoVenda=b.dataset.g;draw()}else b.disabled=false})};
+  modal('Marcar vendas por grupo','<div id="gl"></div><p class="hint" style="color:var(--mute);font-size:12.5px">HR = Henrique e Rosângela · RA = Renato e Andressa. Marque pelo grupo que trouxe o cliente.</p>','<span class="sp"></span><button class="btn pri" data-close>Pronto</button>');
+  draw();
 }
 function exForm(x){
   const vs=S.vendas.slice().sort((a,b)=>String(b.data).localeCompare(String(a.data)));
@@ -1472,7 +1491,7 @@ function acertoForm(pid0){
     const vend=its.filter(x=>x.vend>0),dev=its.filter(x=>x.dev>0);if(!vend.length&&!dev.length){toast('Informe o que vendeu ou devolveu.');return}
     const pid=v_('ac_pc'),data=v_('ac_data'),obs=v_('ac_obs'),com=num(v_('ac_com'));let vid='';
     if(vend.length){vid=newId('v');const itens=vend.map(x=>{const p=x.code&&S.produtos.find(y=>y.code===x.code);return {code:x.code,d:x.code?'':x.d,q:x.vend,vu:x.vu,cu:p?+prodCost(p).unit.toFixed(2):0}});
-      if(!await put('vendas',vid,{data,status:v_('ac_status'),cliente:'Acerto de consignado · '+pcNome(pid),canal:'Revenda / parceiro',cidade:'',pf:'PF',itens,horas:0,nota:'Não',tipo:'Comércio',obs:'Gerada pelo acerto de consignado.'+(obs?' '+obs:''),parceiroId:pid,comissao:com,ts:Date.now()}))return;
+      if(!await put('vendas',vid,{grupoVenda:ACESSO.grupo||'',data,status:v_('ac_status'),cliente:'Acerto de consignado · '+pcNome(pid),canal:'Revenda / parceiro',cidade:'',pf:'PF',itens,horas:0,nota:'Não',tipo:'Comércio',obs:'Gerada pelo acerto de consignado.'+(obs?' '+obs:''),parceiroId:pid,comissao:com,ts:Date.now()}))return;
       for(const x of vend)await put('consignados',newId('cs'),{parceiroId:pid,data,tipo:'Vendido',code:x.code,d:x.code?'':x.d,qtd:x.vend,vu:x.vu,vendaId:vid,obs,ts:Date.now()});
       if($('#ac_desc').checked&&com)await put('comissoes',newId('cm'),{parceiroId:pid,data,valor:com,forma:'Descontado no acerto',ref:'Acerto de consignado de '+fmtDate(data),vendaId:vid,obs:'',ts:Date.now()})}
     for(const x of dev)await put('consignados',newId('cs'),{parceiroId:pid,data,tipo:'Devolvido',code:x.code,d:x.code?'':x.d,qtd:x.dev,vu:x.vu,obs,ts:Date.now()});
