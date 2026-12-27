@@ -83,7 +83,8 @@ main{max-width:1240px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-le
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;min-width:0}
 .kpi .l{font:700 12px var(--f-display);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
-.kpi .v{font:800 27px/1.1 var(--f-display);font-variant-numeric:tabular-nums}
+.kpi,.dc{container-type:inline-size}
+.kpi .v{font:800 27px/1.1 var(--f-display);font-size:min(27px,13cqi);font-variant-numeric:tabular-nums}
 .kpi .h{font-size:12.5px;color:var(--mute);line-height:1.35}
 .kpi.hl{border-color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}
 .bar{height:7px;border-radius:4px;background:var(--hover);overflow:hidden;margin-top:4px}
@@ -130,7 +131,7 @@ fieldset legend{font:700 14px var(--f-display);letter-spacing:.14em;text-transfo
 .lines div span:first-child{color:var(--mute)}
 .lines div.tot{border-bottom:0;font-weight:700;padding-top:9px}
 .price{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.price .kpi .v{font-size:30px}
+.price .kpi .v{font-size:min(30px,13cqi)}
 .pkg{display:flex;flex-direction:column;gap:6px}
 .pkg .row{display:grid;grid-template-columns:minmax(0,1fr) 70px 90px 32px;gap:6px}
 .pkg input{border:1px solid var(--line);background:var(--field);border-radius:7px;padding:7px 8px;min-width:0;width:100%}
@@ -308,7 +309,7 @@ table.items{width:100%;border-collapse:collapse;font-variant-numeric:tabular-num
 .dc{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:4px;min-width:0;overflow:hidden;cursor:pointer;transition:transform .15s,box-shadow .15s}
 .dc:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(12,30,51,.08)}
 .dc .l{font:700 12px var(--f-display);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
-.dc .v{font:800 32px/1.05 var(--f-display);font-variant-numeric:tabular-nums;color:var(--fg)}
+.dc .v{font:800 32px/1.05 var(--f-display);font-size:min(32px,13cqi);font-variant-numeric:tabular-nums;color:var(--fg)}
 .dc .s{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dc .up{color:var(--good);font-weight:700}.dc .dn{color:var(--bad);font-weight:700}
 .dc.ac{border-color:transparent;background:linear-gradient(135deg,#22384E,#172A3D);color:#fff;box-shadow:inset 0 3px 0 #E07819}
@@ -366,7 +367,7 @@ table.items{width:100%;border-collapse:collapse;font-variant-numeric:tabular-num
 .fade{animation:fadeup .5s cubic-bezier(.2,.7,.2,1) both}
 @keyframes fadeup{from{opacity:0;transform:translateY(8px)}}
 @media (max-width:1020px){.dk{grid-template-columns:repeat(2,minmax(0,1fr))}.dg,.dg3{grid-template-columns:1fr}}
-@media (max-width:520px){.hero{padding:22px 20px}.hero .hx{display:none}.dc .v{font-size:26px}.dc .ring{display:none}.dc.rg{padding-right:18px}.dk{gap:10px}}
+@media (max-width:520px){.hero{padding:22px 20px}.hero .hx{display:none}.dc{padding:14px 14px}.dc .ring{display:none}.dc.rg{padding-right:18px}.dk{gap:10px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .sync.busy i{background:#E07819}
 .out{border:0;background:transparent;color:#9AABBB;font:600 12.5px var(--f-body);cursor:pointer;padding:4px 6px;border-radius:5px}
@@ -516,15 +517,21 @@ function prodStats(p){
   const margem=praticado?praticado-c.unit-praticado*c.cg:null;
   const mh=margem!=null&&num(p.pos)>0?margem/(num(p.pos)/60):null;
   let un=0,rec=0,mar=0;
-  S.vendas.filter(fechada).forEach(v=>(v.itens||[]).forEach(it=>{if(it.code&&it.code===p.code){un+=num(it.q);rec+=num(it.q)*num(it.vu);mar+=itemMargem(it)}}));
+  S.vendas.filter(fechada).forEach(v=>(v.itens||[]).forEach(it=>{if(it.code&&it.code===p.code){un+=num(it.q);rec+=num(it.q)*num(it.vu);if(num(it.cu)>0)mar+=itemMargem(it)}}));
   let ver;
-  if(p.status==='Morto')ver=['Arquivado',''];else if(!un)ver=['Sem venda ainda','info'];else if(mh!=null&&mh>=S.P.margemMin)ver=['Manter','good'];else ver=['Rever preço ou tempo','bad'];
+  if(p.status==='Morto')ver=['Arquivado',''];else if(!num(p.peso)||!num(p.tempo))ver=['Falta peso ou tempo','warn'];else if(!un)ver=['Sem venda ainda','info'];else if(mh!=null&&mh>=S.P.margemMin)ver=['Manter','good'];else ver=['Rever preço ou tempo','bad'];
   return {c,praticado,margem,mpct:praticado?margem/praticado:null,mh,un,rec,mar,ver};
 }
 const itemTotal=it=>num(it.q)*num(it.vu);
 const itemMargem=it=>{const t=itemTotal(it);return t-num(it.q)*num(it.cu)-(it.passa?0:t*carga())};
 function vendaCalc(v){let total=0,cust=0,tax=0;(v.itens||[]).forEach(it=>{const t=itemTotal(it);total+=t;cust+=num(it.q)*num(it.cu);if(!it.passa)tax+=t*carga()});
   const com=num(v.comissao),margem=total-cust-tax-com;return {total,cust,tax,com,margem,mh:num(v.horas)>0?margem/num(v.horas):null}}
+
+/* Venda com algum item sem custo não entra na margem: sem custo, a "margem" seria o preço inteiro */
+const semCusto=v=>(v.itens||[]).some(i=>!num(i.cu)&&!i.passa&&num(i.vu)>0);
+const margemOk=x=>semCusto(x.v)?0:x.c.margem;
+const cobertura=l=>{const ok=l.filter(x=>!semCusto(x.v));return {ok,n:ok.length,t:l.length,falta:l.length-ok.length,rec:ok.reduce((a,x)=>a+x.c.total,0),mar:ok.reduce((a,x)=>a+x.c.margem,0)}};
+const txtCob=c=>c.falta?`${c.n} de ${c.t} vendas com custo`:'';
 
 /* ---------- Banco: Planilha Google via Apps Script ---------- */
 const API_URL='https://script.google.com/macros/s/AKfycbywlMxit6uezRQN6guIEeavW5KsqIL_JKDx7rjhTt83XBizOihFicwqHocWpwZ29aCI/exec';
@@ -753,10 +760,10 @@ function vHome(){
   const fe=S.vendas.filter(fechada).map(v=>({v,c:vendaCalc(v)}));
   const noMes=m=>fe.filter(x=>String(x.v.data||'').startsWith(m));
   const sum=(a,k)=>a.reduce((s,x)=>s+x.c[k],0);
-  const mes=noMes(ym),ant=noMes(ymP),recM=sum(mes,'total'),marM=sum(mes,'margem'),recP=sum(ant,'total');
+  const mes=noMes(ym),ant=noMes(ymP),recM=sum(mes,'total'),cobM=cobertura(mes),marM=cobM.mar,recP=sum(ant,'total');
   const delta=recP?(recM-recP)/recP:null;
   const aRec=S.vendas.filter(v=>v.status==='Entregue');const aRecV=aRec.reduce((a,v)=>a+vendaCalc(v).total,0);
-  const inv=S.investimentos.reduce((a,x)=>a+num(x.valor),0),marTot=sum(fe,'margem'),pg=inv?Math.max(0,Math.min(1,marTot/inv)):0;
+  const inv=S.investimentos.reduce((a,x)=>a+num(x.valor),0),cobT=cobertura(fe),marTot=cobT.mar,pg=inv?Math.max(0,Math.min(1,marTot/inv)):0;
   const abertos=S.pedidos.filter(pdAberto);
   // atenção
   const A=[];const ad=(n,cls,t,sub,h)=>{if(n)A.push({n,cls,t,sub,h})};
@@ -764,7 +771,7 @@ function vHome(){
   ad(abertos.filter(p=>p.prazo&&p.prazo<hoje).length,'bad','Pedidos com prazo vencido','Data do cliente já passou','#pedidos');
   ad(aRec.length,'info','Vendas entregues a receber',brl(aRecV)+' ainda não marcados como pagos','#vendas');
   const zero=fe.filter(x=>x.c.total<=0).length;ad(zero,'bad','Vendas sem valor','Preencha o valor pelo comprovante','#vendas');
-  const semC=fe.filter(x=>(x.v.itens||[]).some(i=>!num(i.cu)&&!i.passa&&num(i.vu)>0)).length;ad(semC,'warn','Vendas sem custo','A margem delas está maior que a real','#vendas');
+  const semC=fe.filter(x=>(x.v.itens||[]).some(i=>!num(i.cu)&&!i.passa&&num(i.vu)>0)).length;ad(semC,'warn','Vendas sem custo','Ficam fora da margem até o custo ser informado','#vendas');
   const comA=S.parceiros.reduce((a,p)=>a+Math.max(0,pcResumo(p).apagar),0);if(comA>0.004)A.push({n:brl(comA),cls:'warn',t:'Comissão a pagar',sub:'Parceiros com saldo em aberto',h:'#parceiros'});
   const semPc=fe.filter(x=>!x.v.parceiroId&&x.v.canal==='Revenda / parceiro').length;ad(semPc,'info','Vendas de parceiro sem parceiro','Escolha quem vendeu para calcular a comissão','#vendas');
   ad(estRepor().length,'warn','Itens de estoque para repor',estRepor().slice(0,3).map(estNome).join(', '),'#estoque');
@@ -773,7 +780,7 @@ function vHome(){
   const anoRec=fe.filter(x=>String(x.v.data||'').startsWith(String(P.ano))).reduce((a,x)=>a+x.c.total,0),pI=P.tetoInterno?anoRec/P.tetoInterno:0;
   if(pI>.7)A.push({n:pct(pI),cls:'bad',t:'Teto interno do MEI',sub:'Passou de 70% do limite combinado',h:'#indicadores'});
   // série 6 meses
-  const ms=[...Array(6)].map((_,i)=>ymAdd(ym,i-5)).map(m=>{const x=noMes(m);return {m,r:sum(x,'total'),g:sum(x,'margem')}});
+  const ms=[...Array(6)].map((_,i)=>ymAdd(ym,i-5)).map(m=>{const x=noMes(m);const cb=cobertura(x);return {m,r:sum(x,'total'),g:cb.mar,rc:cb.rec}});
   const mx=Math.max(1,...ms.map(x=>x.r)),W=600,H=250,B=24,tp0=22,cw=W/6,bw=Math.min(30,cw*.28);
   const yv=v=>H-B-(Math.max(0,v)/mx)*(H-B-tp0);
   const grid=[0,.5,1].map(f=>{const y=yv(mx*f);return `<line class="gl" x1="0" x2="${W}" y1="${y}" y2="${y}"/>`}).join('');
@@ -803,14 +810,14 @@ function vHome(){
   </section>
   <section class="dk fade" style="animation-delay:60ms">
     <div class="dc ac" data-go="vendas|"><span class="l">Vendas em ${nomeMes}</span><span class="v" data-n="${recM}" data-f="brl">${brl(recM)}</span><span class="s">${delta==null?'Sem vendas no mês anterior':`<b>${delta>=0?'▲':'▼'} ${pct(Math.abs(delta))}</b> vs ${MES_NOME[+ymP.slice(5)-1]}`}</span></div>
-    <div class="dc" data-go="indicadores|"><span class="l">Margem do mês</span><span class="v" data-n="${marM}" data-f="brl">${brl(marM)}</span><span class="s">${recM?pct(marM/recM)+' da receita':'—'}</span></div>
+    <div class="dc" data-go="indicadores|"><span class="l">Margem do mês</span>${mes.length&&!cobM.n?'<span class="v">—</span><span class="s">Falta informar o custo das vendas</span>':`<span class="v" data-n="${marM}" data-f="brl">${brl(marM)}</span><span class="s">${cobM.falta?txtCob(cobM):recM?pct(marM/recM)+' da receita':'—'}</span>`}</div>
     <div class="dc" data-go="vendas|"><span class="l">A receber</span><span class="v" data-n="${aRecV}" data-f="brl">${brl(aRecV)}</span><span class="s">${aRec.length?aRec.length+(aRec.length===1?' venda entregue':' vendas entregues'):'Nada pendente'}</span></div>
-    <div class="dc rg" data-go="indicadores|"><span class="l">Investimento recuperado</span><span class="v" data-n="${pg}" data-f="pct">${pct(pg)}</span><span class="s">${brl(marTot)} de ${brl(inv)}</span>
+    <div class="dc rg" data-go="indicadores|"><span class="l">Investimento recuperado</span><span class="v" data-n="${pg}" data-f="pct">${pct(pg)}</span><span class="s">${brl(marTot)} de ${brl(inv)}${cobT.falta?`<br>${txtCob(cobT)}`:''}</span>
       <svg class="ring" viewBox="0 0 66 66"><circle class="bg" cx="33" cy="33" r="26"/><circle class="fg" cx="33" cy="33" r="26" stroke-dasharray="${R}" stroke-dashoffset="${R}" data-off="${R*(1-pg)}"/></svg></div>
   </section>
   <section class="dg fade" style="animation-delay:120ms">
     <div class="pn cx"><h3>Receita e margem · 6 meses<a href="#indicadores">Indicadores →</a></h3><div class="lg"><span><i class="lb1"></i>Receita</span><span><i style="background:var(--orange)"></i>Margem</span></div>
-      <svg class="ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Receita e margem dos últimos 6 meses">${grid}${bars}</svg>${(()=>{const r6=ms.reduce((a,x)=>a+x.r,0),g6=ms.reduce((a,x)=>a+x.g,0),best=ms.reduce((a,x)=>x.r>a.r?x:a,ms[0]);return `<div class="cf"><div><span>Ticket médio · mês</span><b>${mes.length?brl(recM/mes.length):'—'}</b></div><div><span>Margem · 6 meses</span><b>${r6?pct(g6/r6):'—'}</b></div><div><span>Melhor mês</span><b>${best.r?MES_ABR[+best.m.slice(5)-1]+' · '+brl(best.r):'—'}</b></div></div>`})()}</div>
+      <svg class="ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Receita e margem dos últimos 6 meses">${grid}${bars}</svg>${(()=>{const r6=ms.reduce((a,x)=>a+x.r,0),g6=ms.reduce((a,x)=>a+x.g,0),rc6=ms.reduce((a,x)=>a+x.rc,0),best=ms.reduce((a,x)=>x.r>a.r?x:a,ms[0]);return `<div class="cf"><div><span>Ticket médio · mês</span><b>${mes.length?brl(recM/mes.length):'—'}</b></div><div><span>Margem · 6 meses</span><b>${rc6?pct(g6/rc6):'—'}</b></div><div><span>Melhor mês</span><b>${best.r?MES_ABR[+best.m.slice(5)-1]+' · '+brl(best.r):'—'}</b></div></div>`})()}</div>
     <div class="pn"><h3>Precisa da sua atenção</h3>${A.length?`<div class="at">${A.map(x=>`<a href="${x.h}" class="${x.cls}"><span class="dot"></span><span>${esc(x.t)}<small>${esc(x.sub)}</small></span><span class="n">${typeof x.n==='number'?x.n:esc(x.n)}</span><span class="ar">›</span></a>`).join('')}</div>`:'<div class="ok">✓ Nada pendente. Bom trabalho!</div>'}</div>
   </section>
   <section class="dg3 fade" style="animation-delay:180ms">
@@ -831,11 +838,11 @@ function vHome(){
 function vIndicadores(){
   const P=S.P, inv=S.investimentos.reduce((a,x)=>a+num(x.valor),0);
   const fe=S.vendas.filter(fechada).map(v=>({v,c:vendaCalc(v)}));
-  const rec=fe.reduce((a,x)=>a+x.c.total,0), cus=fe.reduce((a,x)=>a+x.c.cust,0), mar=fe.reduce((a,x)=>a+x.c.margem,0), hrs=fe.reduce((a,x)=>a+num(x.v.horas),0);
+  const rec=fe.reduce((a,x)=>a+x.c.total,0), cus=fe.reduce((a,x)=>a+x.c.cust,0), cob=cobertura(fe), mar=cob.mar, hOk=cob.ok.filter(x=>num(x.v.horas)>0), hrsOk=hOk.reduce((a,x)=>a+num(x.v.horas),0), hrs=fe.reduce((a,x)=>a+num(x.v.horas),0);
   const meses=new Set(fe.map(x=>String(x.v.data||'').slice(0,7)).filter(Boolean)).size;
   const falta=Math.max(0,inv-mar), pago=inv?mar/inv:0, mMes=mar/Math.max(1,meses);
-  const payback=mar<=0?'não começou':mMes>0?nf(falta/mMes,1)+' meses':'—';
-  const hHum=(P.hHenrique+P.hRenato)*4.33, hUsadas=hrs/Math.max(1,meses), cap=hHum?hUsadas/hHum:0, hMaq=P.maquinas*P.horasDia*22, rph=hrs?mar/hrs:0;
+  const payback=cob.t&&cob.n/cob.t<.8?'—':mar<=0?'não começou':mMes>0?nf(falta/mMes,1)+' meses':'—';
+  const hHum=(P.hHenrique+P.hRenato)*4.33, hUsadas=hrs/Math.max(1,meses), cap=hHum?hUsadas/hHum:0, hMaq=P.maquinas*P.horasDia*22, rph=hrsOk?hOk.reduce((a,x)=>a+x.c.margem,0)/hrsOk:0;
   const anoRec=fe.filter(x=>String(x.v.data||'').startsWith(String(P.ano))).reduce((a,x)=>a+x.c.total,0);
   const pI=P.tetoInterno?anoRec/P.tetoInterno:0, pL=P.tetoLegal?anoRec/P.tetoLegal:0;
   const alerta=pI>.7?['Passou de 70% do teto interno','bad']:pL>.7?['Passou de 70% do teto legal','bad']:['Dentro dos limites','good'];
@@ -843,28 +850,29 @@ function vIndicadores(){
   const barC=p=>p>=1?'bad':p>=.7?'warn':'good';
   const k=(l,v,h,cls='',extra='')=>`<div class="kpi ${cls}"><span class="l">${l}</span><span class="v">${v}</span>${extra}${h?`<span class="h">${h}</span>`:''}</div>`;
   const canais=CANAIS.map(c=>{const all=S.vendas.filter(v=>v.canal===c),f=fe.filter(x=>x.v.canal===c);
-    const r=f.reduce((a,x)=>a+x.c.total,0),m=f.reduce((a,x)=>a+x.c.margem,0),h=f.reduce((a,x)=>a+num(x.v.horas),0);
+    const r=f.reduce((a,x)=>a+x.c.total,0),m=f.reduce((a,x)=>a+margemOk(x),0),h=f.reduce((a,x)=>a+num(x.v.horas),0);
     return {c,n:all.length,f:f.length,r,m,h}}).filter(x=>x.n);
   const prods=S.produtos.slice().sort((a,b)=>String(a.code).localeCompare(b.code));
   $('#main').innerHTML=offBanner()+head('Indicadores','Tudo calculado a partir de Vendas, Produtos e Investimento. Só conta como receita o que está Entregue ou Pago.')+
+  (cob.falta?`<div class="card" style="border-color:var(--warn);background:var(--warn-bg);margin-bottom:14px"><b>${cob.falta} de ${cob.t} vendas estão sem custo.</b> Elas contam na receita, mas ficam fora da margem até o custo ser informado. Abra a venda em <a href="#vendas">Vendas</a> e preencha o custo unitário.</div>`:'')+
   `<div class="sec"><h2>O investimento já se pagou?</h2><div class="kpis">
     ${k('Total investido',brl(inv),'Soma da aba Investimento.')}
-    ${k('Margem acumulada',brl(mar),'Só vendas entregues ou pagas.')}
+    ${k('Margem acumulada',brl(mar),cob.falta?txtCob(cob)+'.':'Só vendas entregues ou pagas.')}
     ${k('Falta recuperar',brl(falta),'Investido menos margem.')}
     ${k('% pago',pct(pago),'Quanto o negócio já devolveu.','hl',`<div class="bar good"><i style="width:${Math.min(100,pago*100)}%"></i></div>`)}
     ${k('Margem média por mês',brl(mMes),meses+' '+(meses===1?'mês':'meses')+' com venda.')}
-    ${k('Meses até o payback',payback,'No ritmo atual. Sem venda, o relógio está parado.')}
+    ${k('Meses até o payback',payback,cob.t&&cob.n/cob.t<.8?'Aparece quando 80% das vendas tiverem custo.':'No ritmo atual. Sem venda, o relógio está parado.')}
   </div></div>
   <div class="sec"><h2>Resultado da operação</h2><div class="kpis">
-    ${k('Receita total',brl(rec))}${k('Custo de produção',brl(cus))}${k('Margem total',brl(mar))}${k('Margem %',rec?pct(mar/rec):'—')}
-    ${k('Horas gastas',nf(hrs)+' h','Lançadas nas vendas.')}${k('R$ por hora sua',hrs?brl(rph):'—','O número que decide se vale continuar.','hl')}
+    ${k('Receita total',brl(rec))}${k('Custo de produção',brl(cus))}${k('Margem total',brl(mar),txtCob(cob))}${k('Margem %',cob.rec?pct(mar/cob.rec):'—',cob.falta?'Calculada só nas vendas com custo.':'')}
+    ${k('Horas gastas',nf(hrs)+' h','Lançadas nas vendas.')}${k('R$ por hora sua',hrsOk?brl(rph):'—','O número que decide se vale continuar.','hl')}
   </div></div>
   <div class="sec"><h2>Capacidade e tempo</h2><div class="kpis">
     ${k('Horas humanas / mês',nf(hHum)+' h','Henrique + Renato.')}
     ${k('Horas usadas / mês',nf(hUsadas)+' h')}
     ${k('% da capacidade',pct(cap),'Acima de 80% só cresce contratando ou automatizando.','',`<div class="bar ${cap>.8?'bad':'good'}"><i style="width:${Math.min(100,cap*100)}%"></i></div>`)}
     ${k('Horas de máquina / mês',nf(hMaq,0)+' h','Capacidade teórica das máquinas.')}
-    ${k('Margem potencial / mês',hrs?brl(rph*hHum):'—','Usando todas as horas no ritmo atual.')}
+    ${k('Margem potencial / mês',hrsOk?brl(rph*hHum):'—','Usando todas as horas no ritmo atual.')}
   </div></div>
   <div class="sec"><h2>Limites fiscais do MEI · ${P.ano}</h2><div class="kpis">
     ${k('Receita no ano',brl(anoRec))}
@@ -991,12 +999,12 @@ let vFilter='Todas';
 function vVendas(){
   const vs=S.vendas.slice().sort((a,b)=>String(b.data).localeCompare(String(a.data))||(b.ts||0)-(a.ts||0));
   const list=vFilter==='Todas'?vs:vs.filter(v=>v.status===vFilter);
-  const tot=list.reduce((a,v)=>{const c=vendaCalc(v);a.t+=c.total;a.m+=c.margem;a.h+=num(v.horas);return a},{t:0,m:0,h:0});
+  const tot=list.reduce((a,v)=>{const c=vendaCalc(v);a.t+=c.total;if(!semCusto(v)){a.m+=c.margem;a.tc+=c.total}a.h+=num(v.horas);return a},{t:0,m:0,h:0,tc:0});
   $('#main').innerHTML=offBanner()+head('Vendas e orçamentos','Registre todo orçamento, inclusive o que não fechar. Só conta como receita o que estiver Entregue ou Pago. Preencha as horas gastas: sem elas o R$/hora mente.','<button class="btn" id="vXls">Exportar Excel</button><button class="btn pri" id="vNew">+ Nova venda</button>')+
   `<div class="filters">${['Todas',...STATUS_V].map(s=>`<button data-f="${s}" class="${s===vFilter?'on':''}">${s} <span class="num">${s==='Todas'?vs.length:vs.filter(v=>v.status===s).length}</span></button>`).join('')}</div>`+
   (list.length?`<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Cliente</th><th>Itens</th><th>Canal</th><th class="r">Total</th><th class="r">Margem</th><th class="r">Horas</th><th class="r">R$/hora</th><th>Status</th><th>Nota</th></tr></thead><tbody>
-  ${list.map(v=>{const c=vendaCalc(v),semC=(v.itens||[]).some(i=>!num(i.cu)&&!i.passa&&num(i.vu)>0);return `<tr class="click" data-id="${v.id}"><td class="num">${fmtDate(v.data)}</td><td><b>${esc(v.cliente||'—')}</b><small>${esc([GNOME[v.grupoVenda]||'sem grupo',v.cidade,v.pf].filter(Boolean).join(' · '))}</small></td><td>${(v.itens||[]).map(i=>esc(nf(num(i.q),0)+'× '+(i.code||i.d||'Avulso'))).join('<br>')}${semC?'<br><span class="chip warn">custo não informado</span>':''}</td><td>${esc(v.canal||'')}${v.parceiroId?`<small>${esc(pcNome(v.parceiroId))}${c.com?' · comissão '+brl(c.com):''}</small>`:''}</td><td class="r">${brl(c.total)}</td><td class="r">${brl(c.margem)}<small>${c.total>0?pct(c.margem/c.total)+' da venda':'—'}</small></td><td class="r">${nf(v.horas)}</td><td class="r">${c.mh!=null?brl(c.mh):'—'}</td><td>${chipV(v.status)}</td><td>${esc(v.nota||'')}</td></tr>`}).join('')}
-  </tbody><tfoot><tr><td colspan="4">${list.length} ${list.length===1?'registro':'registros'}</td><td class="r">${brl(tot.t)}</td><td class="r">${brl(tot.m)}<small>${tot.t>0?pct(tot.m/tot.t)+' da venda':''}</small></td><td class="r">${nf(tot.h)}</td><td class="r">${tot.h?brl(tot.m/tot.h):'—'}</td><td colspan="2"></td></tr></tfoot></table></div>`
+  ${list.map(v=>{const c=vendaCalc(v),semC=(v.itens||[]).some(i=>!num(i.cu)&&!i.passa&&num(i.vu)>0);return `<tr class="click" data-id="${v.id}"><td class="num">${fmtDate(v.data)}</td><td><b>${esc(v.cliente||'—')}</b><small>${esc([GNOME[v.grupoVenda]||'sem grupo',v.cidade,v.pf].filter(Boolean).join(' · '))}</small></td><td>${(v.itens||[]).map(i=>esc(nf(num(i.q),0)+'× '+(i.code||i.d||'Avulso'))).join('<br>')}${semC?'<br><span class="chip warn">custo não informado</span>':''}</td><td>${esc(v.canal||'')}${v.parceiroId?`<small>${esc(pcNome(v.parceiroId))}${c.com?' · comissão '+brl(c.com):''}</small>`:''}</td><td class="r">${brl(c.total)}</td><td class="r">${semC?'—':brl(c.margem)}<small>${semC?'falta o custo':c.total>0?pct(c.margem/c.total)+' da venda':'—'}</small></td><td class="r">${nf(v.horas)}</td><td class="r">${c.mh!=null&&!semC?brl(c.mh):'—'}</td><td>${chipV(v.status)}</td><td>${esc(v.nota||'')}</td></tr>`}).join('')}
+  </tbody><tfoot><tr><td colspan="4">${list.length} ${list.length===1?'registro':'registros'}</td><td class="r">${brl(tot.t)}</td><td class="r">${brl(tot.m)}<small>${tot.tc>0?pct(tot.m/tot.tc)+' nas vendas com custo':''}</small></td><td class="r">${nf(tot.h)}</td><td class="r">${tot.h?brl(tot.m/tot.h):'—'}</td><td colspan="2"></td></tr></tfoot></table></div>`
   :`<div class="tw"><p class="empty">${vs.length?'Nenhum registro com este status.':'Nenhuma venda ainda. Use <b>+ Nova venda</b>, ou registre direto de uma proposta pronta.'}</p></div>`);
   $('#vNew').onclick=()=>vendaForm({data:todayISO(),status:'Orçamento enviado',canal:'Instagram',pf:'PJ',nota:'Não',tipo:'Comércio',itens:[{code:'',d:'',q:1,vu:0,cu:0}]});
   $$('.filters button').forEach(b=>b.onclick=()=>{vFilter=b.dataset.f;vVendas()});
@@ -2014,16 +2022,16 @@ function repRender(){
     fitAll();return;
   }
   const vs=S.vendas.filter(v=>inPer(v.data,repPer)),fe=vs.filter(fechada).map(v=>({v,c:vendaCalc(v)}));
-  const sum=k=>fe.reduce((a,x)=>a+x.c[k],0),rec=sum('total'),cus=sum('cust'),tax=sum('tax'),mar=sum('margem'),hrs=fe.reduce((a,x)=>a+num(x.v.horas),0);
+  const sum=k=>fe.reduce((a,x)=>a+x.c[k],0),rec=sum('total'),cus=sum('cust'),tax=sum('tax'),cob=cobertura(fe),mar=cob.mar,hrs=fe.reduce((a,x)=>a+num(x.v.horas),0);
   const abertos=vs.filter(v=>v.status==='Orçamento enviado'||v.status==='Em produção'),perd=vs.filter(v=>v.status==='Perdido');
-  const inv=S.investimentos.reduce((a,x)=>a+num(x.valor),0),marTot=S.vendas.filter(fechada).reduce((a,v)=>a+vendaCalc(v).margem,0);
-  const canais=CANAIS.map(c=>{const all=vs.filter(v=>v.canal===c),f=fe.filter(x=>x.v.canal===c);return {c,n:all.length,f:f.length,r:f.reduce((a,x)=>a+x.c.total,0),m:f.reduce((a,x)=>a+x.c.margem,0),h:f.reduce((a,x)=>a+num(x.v.horas),0)}}).filter(x=>x.n);
-  const pm={};fe.forEach(x=>(x.v.itens||[]).forEach(i=>{const k=i.code||'(avulso)';pm[k]=pm[k]||{u:0,r:0,m:0};pm[k].u+=num(i.q);pm[k].r+=itemTotal(i);pm[k].m+=itemMargem(i)}));
+  const inv=S.investimentos.reduce((a,x)=>a+num(x.valor),0),marTot=cobertura(S.vendas.filter(fechada).map(v=>({v,c:vendaCalc(v)}))).mar;
+  const canais=CANAIS.map(c=>{const all=vs.filter(v=>v.canal===c),f=fe.filter(x=>x.v.canal===c);return {c,n:all.length,f:f.length,r:f.reduce((a,x)=>a+x.c.total,0),m:f.reduce((a,x)=>a+margemOk(x),0),h:f.reduce((a,x)=>a+num(x.v.horas),0)}}).filter(x=>x.n);
+  const pm={};fe.forEach(x=>(x.v.itens||[]).forEach(i=>{const k=i.code||'(avulso)';pm[k]=pm[k]||{u:0,r:0,m:0};pm[k].u+=num(i.q);pm[k].r+=itemTotal(i);pm[k].m+=num(i.cu)>0?itemMargem(i):0}));
   const prods=Object.entries(pm).sort((a,b)=>b[1].r-a[1].r);
   sh.innerHTML=repHeader('Relatório gerencial',perLabel(repPer).replace(/^./,c=>c.toUpperCase()))+`<div class="sb">
     <div><h3 class="st">Resultado do período</h3><div class="rk">
       ${rk('Receita',brl(rec),fe.length+' vendas fechadas')}${rk('Custo de produção',brl(cus))}${rk('Taxas',brl(tax))}
-      ${rk('Margem',brl(mar),rec?pct(mar/rec)+' da receita':'')}${rk('Horas gastas',nf(hrs)+' h')}${rk('R$ por hora',hrs?brl(mar/hrs):'—')}
+      ${rk('Margem',brl(mar),cob.falta?txtCob(cob):rec?pct(mar/rec)+' da receita':'')}${rk('Horas gastas',nf(hrs)+' h')}${rk('R$ por hora',(()=>{const l=cob.ok.filter(x=>num(x.v.horas)>0),h=l.reduce((a,x)=>a+num(x.v.horas),0);return h?brl(l.reduce((a,x)=>a+x.c.margem,0)/h):'—'})())}
       ${rk('Orçamentos',String(vs.length),vs.length?pct(fe.length/vs.length)+' de conversão':'')}${rk('Ticket médio',fe.length?brl(rec/fe.length):'—')}${rk('Em aberto',brl(abertos.reduce((a,v)=>a+vendaCalc(v).total,0)),abertos.length+' orçamentos')}
     </div></div>
     <div><h3 class="st">Payback (acumulado desde o início)</h3><div class="rk">${rk('Total investido',brl(inv))}${rk('Margem acumulada',brl(marTot))}${rk('% pago',pct(inv?marTot/inv:0),'Falta '+brl(Math.max(0,inv-marTot)))}</div></div>
